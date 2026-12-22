@@ -48,6 +48,15 @@ Str CLIENT_ROOM_HOSTING_MAX_CONNECTION_REACHED =
 Str CLIENT_ROOM_HOSTING_NO_PLAYER_INFO_SENT =
 "Tried to host or join a room without sending player information first.";
 
+Str CLIENT_ROOM_HOSTING_MULTIPLAYER_OLD_CLIENT =
+	"This room is for 3 or 4 players. Update MASQPro to join it.";
+Str CLIENT_ROOM_HOSTING_MULTIPLAYER_UNAVAILABLE =
+	"This server does not support duels with 3 or 4 players yet.";
+Str CLIENT_ROOM_DUELIST_SURRENDERED = "{0} surrendered.";
+Str CLIENT_ROOM_DUELIST_TIMED_OUT = "{0} ran out of time.";
+Str CLIENT_ROOM_DUELIST_CONNECTION_LOST = "{0} disconnected.";
+Str CLIENT_ROOM_DUELIST_WRONG_RESPONSE = "{0} sent an invalid response.";
+
 Str CLIENT_ROOM_MSG_RETRY_ERROR =
 "Error while processing your response. Make sure you have the latest client.";
 

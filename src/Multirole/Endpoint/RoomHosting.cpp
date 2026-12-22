@@ -10,6 +10,7 @@
 #include "../Room/Client.hpp"
 #include "../Room/Instance.hpp"
 #include "../Service/BanlistProvider.hpp"
+#include "../Service/ScriptProvider.hpp"
 #include "../YGOPro/Banlist.hpp"
 #include "../YGOPro/Config.hpp"
 #include "../YGOPro/CTOSMsg.hpp"
@@ -200,6 +201,8 @@ private:
 			auto& hi = info.hostInfo;
 			if(info.banlist == nullptr)
 				hi.banlistHash = 0U;
+			const bool multiplayer = hi.IsMultiplayer();
+			const auto players = std::clamp(hi.t0Count, 3, 4);
 			hi.t0Count = std::clamp(hi.t0Count, 1, 3);
 			hi.t1Count = std::clamp(hi.t1Count, 1, 3);
 			hi.bestOf = std::max(hi.bestOf, 1);
@@ -257,10 +260,30 @@ private:
 					hi.limits.main = {60U, 60U};
 					hi.limits.extra = {0U, 15U};
 					hi.limits.side = {0U, 0U};
+					// 3-4 players, every one for themselves: single duels.
+					if(multiplayer)
+					{
+						const auto HasScript = [&](std::string_view name)
+						{
+							return roomHosting.svc.scriptProvider.ScriptFromFilePath(name) != nullptr;
+						};
+						if(!HasScript("seats.lua") || !HasScript("seat_rules.lua"))
+						{
+							PushToWriteQueue(PrebuiltMsgId::PREBUILT_MULTIPLAYER_UNAVAILABLE);
+							PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
+							return Status::STATUS_ERROR;
+						}
+						hi.duelFlagsHigh |= High(YGOPro::HostInfo::DUEL_MULTIPLAYER);
+						hi.t0Count = players;
+						hi.t1Count = 0;
+						hi.bestOf = 1;
+					}
 				}
 				else
 				{
-					hi.duelFlagsHigh &= ~High(DUEL_DOMAIN);
+					hi.duelFlagsHigh &= ~High(DUEL_DOMAIN | YGOPro::HostInfo::DUEL_MULTIPLAYER);
+					if(multiplayer)
+						hi.t0Count = hi.t1Count = 1;
 				}
 			}
 			// Remove Relay flag if its 1v1.
@@ -274,7 +297,7 @@ private:
 			// Deduce LP if its set to 0.
 			if(hi.startingLP == 0U)
 			{
-				if((hi.t0Count == 1U && hi.t1Count == 1U) || isRelay)
+				if((hi.t0Count == 1U && hi.t1Count == 1U) || isRelay || hi.IsMultiplayer())
 				{
 					hi.startingLP = 8000U;
 				}
@@ -317,6 +340,12 @@ private:
 			if(!room)
 			{
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_ROOM_NOT_FOUND);
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
+				return Status::STATUS_ERROR;
+			}
+			if(room->HostInfo().IsMultiplayer() && !incoming.KnowsMultiplayer())
+			{
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_MULTIPLAYER_OLD_CLIENT);
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
 				return Status::STATUS_ERROR;
 			}
@@ -369,6 +398,8 @@ RoomHosting::RoomHosting(boost::asio::io_context& ioCtx, Service& svc, Lobby& lo
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_CANNOT_RESOLVE_IP),
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_MAX_CONNECTION_REACHED),
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_NO_PLAYER_INFO_SENT),
+		SrvMsg(I18N::CLIENT_ROOM_HOSTING_MULTIPLAYER_OLD_CLIENT),
+		SrvMsg(I18N::CLIENT_ROOM_HOSTING_MULTIPLAYER_UNAVAILABLE),
 	}),
 	ioCtx(ioCtx),
 	svc(svc),

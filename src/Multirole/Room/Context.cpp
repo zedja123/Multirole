@@ -1,5 +1,7 @@
 #include "Context.hpp"
 
+#include <algorithm> // std::find
+
 #include "DeckCheck.hpp"
 #include "../I18N.hpp"
 #include "../STOCMsgFactory.hpp"
@@ -15,7 +17,7 @@ namespace Ignis::Multirole::Room
 
 Context::Context(CreateInfo&& info) noexcept
 	:
-	STOCMsgFactory(info.hostInfo.t0Count),
+	STOCMsgFactory(info.hostInfo.IsMultiplayer() ? 1 : info.hostInfo.t0Count),
 	svc(info.svc),
 	tagg(info.tagg),
 	id(info.id),
@@ -80,8 +82,24 @@ bool Context::IsTiebreaking() const noexcept
 
 uint8_t Context::GetSwappedTeam(uint8_t team) const noexcept
 {
+	if(hostInfo.IsMultiplayer())
+	{
+		const auto it = std::find(seatTeams.begin(), seatTeams.end(), team);
+		assert(it != seatTeams.end());
+		return seats[static_cast<std::size_t>(it - seatTeams.begin())];
+	}
 	assert(team <= 1U);
 	return isTeam1GoingFirst ^ team;
+}
+
+uint8_t Context::GetTeamOfSeat(uint8_t seat) const noexcept
+{
+	const auto it = std::find(seats.begin(), seats.end(), seat);
+	if(it == seats.end())
+		return UINT8_MAX;
+	if(hostInfo.IsMultiplayer())
+		return seatTeams[static_cast<std::size_t>(it - seats.begin())];
+	return isTeam1GoingFirst ^ seat;
 }
 
 std::array<uint8_t, 2U> Context::GetTeamCounts() const noexcept
@@ -94,10 +112,19 @@ std::array<uint8_t, 2U> Context::GetTeamCounts() const noexcept
 
 void Context::SendToTeam(uint8_t team, const YGOPro::STOCMsg& msg) noexcept
 {
-	assert(team <= 1U);
 	for(const auto& kv : duelists)
 	{
 		if(kv.first.first != team)
+			continue;
+		kv.second->Send(msg);
+	}
+}
+
+void Context::SendToOtherTeams(uint8_t team, const YGOPro::STOCMsg& msg) noexcept
+{
+	for(const auto& kv : duelists)
+	{
+		if(kv.first.first == team)
 			continue;
 		kv.second->Send(msg);
 	}
@@ -116,11 +143,11 @@ void Context::SendToAll(const YGOPro::STOCMsg& msg) noexcept
 	SendToSpectators(msg);
 }
 
-void Context::SendToAllExcept(Client& client, const YGOPro::STOCMsg& msg) noexcept
+void Context::SendToAllExcept(const Client* client, const YGOPro::STOCMsg& msg) noexcept
 {
 	for(const auto& kv : duelists)
 	{
-		if(kv.second == &client)
+		if(kv.second == client)
 			continue;
 		kv.second->Send(msg);
 	}
@@ -136,6 +163,8 @@ void Context::SendDuelistsInfo(Client& client) noexcept
 		client.Send(MakePlayerEnter(*kv.second));
 		client.Send(MakePlayerChange(*kv.second));
 	}
+	for(const auto& kv : goneNames)
+		client.Send(MakePlayerEnter(kv.first, kv.second));
 }
 
 void Context::SetupAsSpectator(Client& client, bool sendJoin) noexcept
@@ -158,7 +187,7 @@ void Context::MakeAndSendChat(Client& client, std::string_view msg) noexcept
 	{
 		SendToTeam(client.Position().first, MakeChat(client, true, msg));
 		const auto stocMsg = MakeChat(client, false, msg);
-		SendToTeam(1U - client.Position().first, stocMsg);
+		SendToOtherTeams(client.Position().first, stocMsg);
 		SendToSpectators(stocMsg);
 	}
 	if(!isPrivate && rl)

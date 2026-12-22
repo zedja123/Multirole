@@ -35,6 +35,7 @@ public:
 	DuelStatus Process(Duel duel) override;
 	Buffer GetMessages(Duel duel) override;
 	void SetResponse(Duel duel, const Buffer& buffer) override;
+	void RemovePlayer(Duel duel, uint8_t team, uint8_t reason) override;
 	int LoadScript(Duel duel, std::string_view name, std::string_view str) override;
 
 	std::size_t QueryCount(Duel duel, uint8_t team, uint32_t loc) override;
@@ -47,6 +48,7 @@ private:
 	// Function pointers from shared object
 #define OCGFUNC(ret, name, args) ret (*name) args{nullptr};
 #include "../../ocgapi_funcs.inl"
+#include "../../ocgapi_funcs_multiplayer.inl"
 #undef OCGFUNC
 
 	// The script supplier core callback must know which OCG_LoadScript

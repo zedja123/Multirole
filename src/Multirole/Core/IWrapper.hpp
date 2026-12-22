@@ -50,6 +50,8 @@ public:
 		uint64_t flags;
 		Player team1;
 		Player team2;
+		// Domain with 3-4 players (MASQPro): the others start like team1.
+		uint32_t players{2U};
 	};
 
 	virtual std::pair<int, int> Version() = 0;
@@ -62,6 +64,9 @@ public:
 	virtual DuelStatus Process(Duel duel) = 0;
 	virtual Buffer GetMessages(Duel duel) = 0;
 	virtual void SetResponse(Duel duel, const Buffer& buffer) = 0;
+	// Domain with 3-4 players: a player surrendered or left. Must not be
+	// answered for them if the duel was waiting for their response.
+	virtual void RemovePlayer(Duel duel, uint8_t team, uint8_t reason) = 0;
 	virtual int LoadScript(Duel duel, std::string_view name, std::string_view str) = 0;
 
 	virtual std::size_t QueryCount(Duel duel, uint8_t team, uint32_t loc) = 0;

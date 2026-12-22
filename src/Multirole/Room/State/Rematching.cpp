@@ -7,8 +7,8 @@ StateOpt Context::operator()(State::Rematching& /*unused*/) noexcept
 {
 	SendToAll(MakeRematchWait());
 	const auto msg = MakeAskIfRematch();
-	SendToTeam(0U, msg);
-	SendToTeam(1U, msg);
+	for(const auto& kv : duelists)
+		kv.second->Send(msg);
 	return std::nullopt;
 }
 
@@ -46,6 +46,8 @@ StateOpt Context::operator()(State::Rematching& s, const Event::Rematch& e) noex
 		if(s.answered.size() == duelists.size())
 		{
 			SendToAll(MakeDuelStart());
+			if(hostInfo.IsMultiplayer())
+				return StartMultiplayerDuel();
 			return State::ChoosingTurn{s.turnChooser};
 		}
 	}
