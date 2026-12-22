@@ -214,6 +214,9 @@ private:
 			FixLimit(hi.limits.main);
 			FixLimit(hi.limits.extra);
 			FixLimit(hi.limits.side);
+			// Domain and Genesys (MASQPro): official cards only.
+			if(info.banlist != nullptr && (info.banlist->IsGenesys() || info.banlist->IsDomain()))
+				hi.allowed = YGOPro::OfficialCardsOnly(hi.allowed);
 			// Genesys rule (MASQPro): original field layout without Pendulum
 			// Zones or Extra Monster Zones, and no Link or Pendulum Monsters,
 			// whatever rule the host picked.

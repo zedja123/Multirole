@@ -20,6 +20,26 @@ enum AllowedCards
 	ALLOWED_CARDS_PRERELEASE_CUSTOM,
 };
 
+// Domain and Genesys (MASQPro) are played with official cards only: returns
+// the same setting without custom or other unofficial cards.
+constexpr uint8_t OfficialCardsOnly(uint8_t allowed) noexcept
+{
+	switch(allowed)
+	{
+	case ALLOWED_CARDS_OCG_ONLY:
+	case ALLOWED_CARDS_OCG_CUSTOM:
+		return ALLOWED_CARDS_OCG_ONLY;
+	case ALLOWED_CARDS_TCG_ONLY:
+	case ALLOWED_CARDS_TCG_CUSTOM:
+		return ALLOWED_CARDS_TCG_ONLY;
+	case ALLOWED_CARDS_OCG_TCG:
+	case ALLOWED_CARDS_OCG_TCG_CUSTOM:
+		return ALLOWED_CARDS_OCG_TCG;
+	default:
+		return ALLOWED_CARDS_WITH_PRERELEASE;
+	}
+}
+
 enum ExtraRule
 {
 	EXTRA_RULE_SEALED_DUEL         = 0x1,
