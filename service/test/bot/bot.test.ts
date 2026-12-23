@@ -120,6 +120,7 @@ test("a challenge is accepted, gets a room and shows its result", async () => {
 	assert.deepEqual(backend.requests[0]!.players, [ANA, BRUNO]);
 	assert.equal(backend.requests[0]!.bestOf, 3);
 	assert.equal(backend.requests[0]!.settings.banlist, "Genesys");
+	assert.equal(backend.requests[0]!.settings.allowed, 1); // TCG only
 
 	backend.end("room1", { winner: BRUNO, score: [1, 2], reason: "finished" });
 	const result = await discord.waitFor("PATCH", new RegExp(`/${token}/messages/@original$`), 2);

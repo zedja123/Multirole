@@ -31,12 +31,13 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 	FixLimit(hi.limits.main);
 	FixLimit(hi.limits.extra);
 	FixLimit(hi.limits.side);
-	// Domain and Genesys (MASQPro): official cards only.
-	if(banlist != nullptr && (banlist->IsGenesys() || banlist->IsDomain()))
+	// Domain (MASQPro): official cards only.
+	if(banlist != nullptr && banlist->IsDomain())
 		hi.allowed = YGOPro::OfficialCardsOnly(hi.allowed);
 	// Genesys rule (MASQPro): original field layout without Pendulum
 	// Zones or Extra Monster Zones, and no Link or Pendulum Monsters,
-	// whatever rule the host picked.
+	// whatever rule the host picked. Genesys is a TCG format: cards of the
+	// OCG only are not legal, and its list has no points for them.
 	if(banlist != nullptr && banlist->IsGenesys())
 	{
 		constexpr uint32_t DUEL_PZONE = 0x800;
@@ -46,6 +47,7 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 		constexpr int32_t TYPE_LINK = 0x4000000;
 		hi.duelFlagsLow &= ~(DUEL_PZONE | DUEL_SEPARATE_PZONE | DUEL_EMZONE);
 		hi.forb |= TYPE_PENDULUM | TYPE_LINK;
+		hi.allowed = YGOPro::ALLOWED_CARDS_TCG_ONLY;
 	}
 	// Domain format (MASQPro) follows the banlist only: a Domain list
 	// forces the Domain rule (Master Rule 5 with the Deck Master Zone,

@@ -407,9 +407,9 @@ class Setup:
 			if not R.check_deck(R.read_ydk(path, self.cards), self.lst, self.cards)[0]:
 				return d
 
-	def info(self, players, lp=8000, limit=0, banlist=None, best=1):
+	def info(self, players, lp=8000, limit=0, banlist=None, best=1, allowed=3):
 		flags = 0x2E800 | 0x2000000000 | (DUEL_MULTIPLAYER if players > 2 else 0)
-		return struct.pack("<I5B3xIBBHII4siiiIiH6H2x", self.hash if banlist is None else banlist, 3, 0, 5, 0, 0, lp, 5, 1,
+		return struct.pack("<I5B3xIBBHII4siiiIiH6H2x", self.hash if banlist is None else banlist, allowed, 0, 5, 0, 0, lp, 5, 1,
 		                   limit, flags >> 32, HANDSHAKE, VERSION, players if players > 2 else 1, 0 if players > 2 else 1,
 		                   best, flags & 0xFFFFFFFF, 0, 0, 40, 60, 0, 15, 0, 15)
 
