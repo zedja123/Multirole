@@ -115,6 +115,11 @@ else
 	echo picture >"$MASQPRO_ROOT/cards/images/1.jpg"
 	echo list >"$MASQPRO_ROOT/cards/images/done.json"
 	check "card images" "picture" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/cards/1.jpg
+	echo app >"$MASQPRO_ROOT/download/app.apk"
+	echo notes >"$MASQPRO_ROOT/download/notes.txt"
+	check "download" "app" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
+	check "download as an Android app" "vnd.android.package-archive" curl -s -o /dev/null -w '%{content_type}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
+	check "nothing else in download" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/notes.txt
 	for file in 2.jpg done.json ""; do
 		check "nothing else in cards: '$file'" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" "https://localhost/cards/$file"
 	done
