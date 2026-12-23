@@ -20,8 +20,8 @@ enum AllowedCards
 	ALLOWED_CARDS_PRERELEASE_CUSTOM,
 };
 
-// Domain and Genesys (MASQPro) are played with official cards only: returns
-// the same setting without custom or other unofficial cards.
+// Domain (MASQPro) is played with official cards only: returns the same
+// setting without custom or other unofficial cards.
 constexpr uint8_t OfficialCardsOnly(uint8_t allowed) noexcept
 {
 	switch(allowed)

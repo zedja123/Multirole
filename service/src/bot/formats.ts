@@ -56,7 +56,7 @@ export const formats: readonly Format[] = [
 		settings: {
 			...standard,
 			banlist: "Genesys",
-			allowed: OCG_TCG,
+			allowed: TCG_ONLY,
 			duelFlags: GENESYS,
 			forbiddenTypes: TYPE_PENDULUM | TYPE_LINK,
 		},

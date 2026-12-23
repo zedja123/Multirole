@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A ranked Genesys match with the real cards, scripts and point list: two players sign in, find each other, have decks
-refused, and play a best of 3 with random legal decks until each duel ends by the rules of the game.
+refused, and play a best of 3 with random legal decks until each duel ends by the rules of the game. Before that, rooms
+that players host themselves with the Genesys list take cards of the TCG only, whatever the host asks for.
 
   genesys_test.py <multirole build dir> <libocgcore.so> <MASQPro dir> <BabelCDB dir> <CardScripts dir> <ZedjaCustomCards dir>
                   [--seed N]
@@ -32,6 +33,7 @@ MONSTER, SPELL, TRAP, TOKEN, SKILL = 1, 2, 4, 0x4000, 0x8000000
 EXTRA, PENDULUM, LINK = 0x40 | 0x2000 | 0x800000 | 0x4000000, 0x1000000, 0x4000000
 BANNED_LIST, OCG_CARD, WRONG_TYPE, TOO_MANY_POINTS, UNOFFICIAL = 1, 2, 9, 0x10, 0xA
 PZONES_EMZONES = 0x800 | 0x1000 | 0x2000
+TCG_ONLY = 1
 SIDE_DECK = 7  # The server asks for the side deck.
 
 
@@ -140,6 +142,17 @@ def main():
 		assert refused(first, change(custom)) == (UNOFFICIAL, 0, 0, custom)
 		only_ocg = next(c for c, (ot, alias, kind) in cards.all.items() if ot == 1 and not alias and not kind & (EXTRA | TOKEN | PENDULUM))
 		assert refused(first, change(only_ocg)) == (OCG_CARD, 0, 0, only_ocg)
+		banlist = struct.unpack_from("<I", first.got("JOIN")[0])[0]
+		for asked in range(9):
+			host = T.Client(mt.ROOMS, "Host")
+			host.host(T.Setup.info(SimpleNamespace(hash=banlist), 2, allowed=asked))
+			T.pump([host], lambda: host.got("TYPE"))
+			assert struct.unpack_from("<IB", host.got("JOIN")[0]) == (banlist, TCG_ONLY), (asked, host.got("JOIN")[0][:5])
+			assert refused(host, change(only_ocg)) == (OCG_CARD, 0, 0, only_ocg), asked
+			assert refused(host, change(custom)) == (UNOFFICIAL, 0, 0, custom), asked
+			assert refused(host, decks[0]) is None, asked
+			host.close()
+		print("ok     hosted Genesys rooms: TCG cards only, whatever the host asks for")
 		print("ok     refused: points of the main and side deck, Link, Pendulum, custom and OCG-only cards")
 
 		for c, d in zip(players, decks):
