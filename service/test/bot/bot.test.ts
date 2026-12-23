@@ -95,8 +95,13 @@ test("registers its commands for servers and for accounts", async () => {
 	assert.deepEqual(body[0].options[1].choices.map((choice: any) => choice.value), formats.map((format) => format.id));
 });
 
-test("shows as online in the member list", async () => {
+test("shows as online, and says in the log which channels it can view", async (t: TestContext) => {
+	const log = t.mock.method(console, "log", () => {});
 	await start();
+	while (!discord.presence) await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.equal(discord.presence.status, "online");
+	assert.equal(discord.presence.activities[0].state, "/duel to challenge a player");
+	assert.ok(log.mock.calls.some(({ arguments: [line] }) => /can view 1 of 2 text channels/.test(line)));
 	assert.equal(discord.identify.intents, 1);
 	assert.equal(discord.identify.presence.status, "online");
 });

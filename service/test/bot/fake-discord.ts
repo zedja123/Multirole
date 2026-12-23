@@ -28,6 +28,8 @@ export class FakeDiscord {
 	calls: Call[] = [];
 	/** What the bot said about itself when it connected. */
 	identify: any = null;
+	/** The last status it sent after that. */
+	presence: any = null;
 	/** Status that edits of channel messages get. */
 	channelEditStatus = 200;
 	/** Status that the start of a connection gets. */
@@ -163,6 +165,7 @@ export class FakeDiscord {
 		socket.on("message", (raw: Buffer) => {
 			const { op, d } = JSON.parse(raw.toString());
 			if (op === 1) socket.send(JSON.stringify({ op: 11 }));
+			if (op === 3) this.presence = d;
 			if (op !== 2) return;
 			this.identify = d;
 			this.#dispatch("READY", {
@@ -176,8 +179,11 @@ export class FakeDiscord {
 			// Discord sends the servers of the bot only with the intent Guilds, and a moment later: discord.js
 			// mixes the order up when both arrive at the same instant.
 			if (d.intents & 1) {
-				const everyone = { id: GUILD_ID, name: "@everyone", permissions: "0", position: 0 };
-				const lists = { channels: [], threads: [], members: [], emojis: [], stickers: [], features: [] };
+				const everyone = { id: GUILD_ID, name: "@everyone", permissions: "1024", position: 0 };
+				const me = { user: { ...user(APPLICATION_ID), username: "MASQPro", bot: true }, roles: [], joined_at: null };
+				const hidden = [{ id: GUILD_ID, type: 0, allow: "0", deny: "1024" }];
+				const channels = [[], hidden].map((permission_overwrites, i) => ({ id: `70000000000000000${i}`, type: 0, permission_overwrites }));
+				const lists = { channels, threads: [], members: [me], emojis: [], stickers: [], features: [] };
 				const guild = { id: GUILD_ID, name: "Server", owner_id: "1", roles: [everyone], ...lists };
 				setTimeout(() => this.#dispatch("GUILD_CREATE", guild), 20);
 			}
