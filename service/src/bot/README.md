@@ -25,3 +25,4 @@ Facts that are easy to miss:
 - Challenges are unrated, so that friends can't trade wins.
 
 `test/bot/` runs the real discord.js against a stand-in for Discord on this machine: `node --test 'test/bot/*.test.ts'`.
+`test/matches/challenge_test.py` plays whole challenges with the service and a real Multirole.

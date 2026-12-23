@@ -36,10 +36,14 @@ export class FakeDiscord {
 
 	constructor() {
 		this.#server = createServer((request, response) => {
-			void readBody(request).then((body) => {
+			void readBody(request).then(async (body) => {
+				if (request.url!.startsWith("/test/")) {
+					const result = await this.#control(request.url!, body).catch((error) => ({ error: String(error) }));
+					return void response.end(JSON.stringify(result));
+				}
 				const path = decodeURIComponent(request.url!).replace(/^\/api\/v10/, "").replace(/\?.*$/, "");
 				this.calls.push({ method: request.method!, path, body });
-				const [status, answer] = this.#answer(request.method!, path, body);
+				const [status, answer] = this.#answer(request.method!, path, body, request.headers.authorization ?? "");
 				if (status === 204) return void response.writeHead(204).end();
 				response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
 			});
@@ -47,8 +51,29 @@ export class FakeDiscord {
 		new WebSocketServer({ server: this.#server }).on("connection", (socket: any) => this.#connect(socket));
 	}
 
-	async start(): Promise<void> {
-		await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
+	/** Lets a test in another process press buttons: /test/command, /test/button, /test/edit. */
+	async #control(path: string, body: any): Promise<unknown> {
+		switch (path) {
+			case "/test/ready":
+				return this.waitFor("PUT", `/applications/${APPLICATION_ID}/commands`);
+			case "/test/command": {
+				const token = this.command(body.name, body.options, { user: body.user });
+				return { token, ...(await this.callback(token)) };
+			}
+			case "/test/button": {
+				const token = this.button(body.id, { user: body.user });
+				return { token, ...(await this.callback(token)) };
+			}
+			case "/test/edit": {
+				const edit = new RegExp(`/${body.token}/messages/@original$`);
+				return (await this.waitFor("PATCH", edit, body.nth)).body;
+			}
+		}
+		throw new Error(`Unknown: ${path}`);
+	}
+
+	async start(port = 0): Promise<void> {
+		await new Promise<void>((resolve) => this.#server.listen(port, "127.0.0.1", resolve));
 	}
 
 	async stop(): Promise<void> {
@@ -148,12 +173,15 @@ export class FakeDiscord {
 		});
 	}
 
-	#answer(method: string, path: string, body: any): [number, unknown] {
+	#answer(method: string, path: string, body: any, authorization: string): [number, unknown] {
 		if (path === "/gateway/bot") {
 			if (this.gatewayStatus !== 200) return [this.gatewayStatus, { code: 0, message: "No" }];
 			const limit = { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 };
 			return [200, { url: this.api.replace(/^http/, "ws"), shards: 1, session_start_limit: limit }];
 		}
+		// Sign-in, where the code is the id of the user.
+		if (path === "/api/oauth2/token") return [200, { access_token: new URLSearchParams(body).get("code") }];
+		if (path === "/users/@me") return [200, user(authorization.replace("Bearer ", ""))];
 		if (path.endsWith("/callback")) return [204, null];
 		if (method === "PUT" && path.endsWith("/commands")) {
 			return [200, body.map((command: object, i: number) => ({ ...command, id: String(700 + i), version: "1" }))];
@@ -191,5 +219,6 @@ function message(id: string): object {
 async function readBody(request: IncomingMessage): Promise<any> {
 	let text = "";
 	for await (const chunk of request) text += chunk;
-	return text === "" ? null : JSON.parse(text);
+	const isJson = request.headers["content-type"]?.startsWith("application/json");
+	return isJson ? JSON.parse(text) : text || null;
 }
