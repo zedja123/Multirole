@@ -698,6 +698,10 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 	};
 	auto DistributeMsg = [&](const Msg& msg)
 	{
+		// The player who can't answer leaves (PostAnalyzeMsg), the duel goes on:
+		// clients and replays would stop at this message.
+		if(multiplayer && GetMessageType(msg) == MSG_RETRY)
+			return;
 		s.replay->RecordMsg(msg);
 		if(multiplayer && DistributeConfirmCards(msg))
 			return;

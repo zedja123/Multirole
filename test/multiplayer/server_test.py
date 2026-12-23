@@ -352,7 +352,7 @@ def check_replay(replay, errors, second_first=False):
 	b = [bytes((m.type,)) + m.raw for m in d.messages if m.type not in SKIPPED and m.type not in PROMPTS]
 	win = next((i for i, m in enumerate(b) if m[0] == WIN), len(b))
 	b = b[:win + 1]
-	if a and a[-1][0] == WIN and a[-1][2] in SERVER_REASONS and a[-1:] != b[-1:]:
+	if a and a[-1][0] == WIN and a[-1][2] in SERVER_REASONS and a != b:
 		a.pop()  # the server ended the duel; the core only finds out when it goes on
 		b = b[:len(a)]
 	if a != b:
@@ -659,6 +659,8 @@ def invalid(rng, a):
 	r = Replay(g.replay)
 	left = [x for x in r.log if isinstance(x, tuple)]
 	need(errors, left and left[0][0] == bad[0].seat, f"who left: {left}")
+	need(errors, not any(m[0] == RETRY for c in g.cs for m in g.messages(c)), "the clients would stop at the RETRY message")
+	need(errors, not any(m[0] == RETRY for m in r.messages), "the replay would stop at the RETRY message")
 	need(errors, any("invalid response" in chat(b) for b in g.cs[1].got("CHAT")), "no message about the invalid answer")
 	need(errors, g.prompts > 40 or g.retries, f"the others did not go on ({g.prompts})")
 	return finish(g, errors)
