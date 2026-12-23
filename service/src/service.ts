@@ -27,8 +27,7 @@ export async function startService(config: Config): Promise<Service> {
   async function readCards(): Promise<void> {
     if (!config.cards) return;
     try {
-      const { repo, branch } = config.cards;
-      const answer = await fetch(`https://api.github.com/repos/${repo}/commits/${branch}`, {
+      const answer = await fetch(config.cards.url, {
         signal: AbortSignal.timeout(10_000),
         headers: { accept: "application/vnd.github.sha", "user-agent": "masqpro-service" },
       });

@@ -18,6 +18,7 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 | `RANKED_BANLIST` | Title of the ban list of ranked matches, or words of it. Default: `Ranked` |
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
 | `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused. Empty: not checked |
+| `GITHUB_API` | Where that commit is read. Default: `https://api.github.com`; only tests change it |
 | `DATABASE`, `PORT` | Default: `data/service.db`, 8080 |
 
 - `node src/backup.ts <file>` copies the database while the service runs.
