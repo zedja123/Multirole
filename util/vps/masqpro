@@ -270,7 +270,7 @@ web() {
 			}
 			handle_path /download/* {
 				@file {
-					path *.apk *.zip *.exe
+					path *.apk *.zip *.exe *.deb *.AppImage *.dmg *.ipa
 					file {
 						root /download
 					}

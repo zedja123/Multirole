@@ -84,7 +84,7 @@ Sign-in needs HTTPS, so it needs a domain or subdomain whose A record is the IP 
    certificate and renews it.
 3. Add `https://play.example.com/signin/callback` to the redirects of the Discord application.
 
-The `.jpg` files in `cards/images`, the card images for Domain duels, are at `https://play.example.com/cards/`. The `.apk`, `.zip` and `.exe` files in `download` are at `https://play.example.com/download/`. `masqpro web stop` turns the address off. One domain
+The `.jpg` files in `cards/images`, the card images for Domain duels, are at `https://play.example.com/cards/`. The `.apk`, `.zip`, `.exe`, `.deb`, `.AppImage`, `.dmg` and `.ipa` files in `download` are at `https://play.example.com/download/`. `masqpro web stop` turns the address off. One domain
 serves one server: the command moves it when it is used with the other server.
 
 `test/vps/masqpro_test.sh` tests these commands with stand-ins, on a machine with Docker and no real server.
