@@ -95,6 +95,12 @@ test("registers its commands for servers and for accounts", async () => {
 	assert.deepEqual(body[0].options[1].choices.map((choice: any) => choice.value), formats.map((format) => format.id));
 });
 
+test("shows as online in the member list", async () => {
+	await start();
+	assert.equal(discord.identify.intents, 1);
+	assert.equal(discord.identify.presence.status, "online");
+});
+
 test("a challenge is accepted, gets a room and shows its result", async () => {
 	await start();
 	const { data, accept } = await challenge({ format: "genesys", best_of: 3 });
