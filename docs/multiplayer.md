@@ -31,6 +31,8 @@ Player numbers in core messages are seats, in turn order 0, 1, 6, 7 (3 players: 
   of names.
 - `MSG_SELECT_OPPONENT` (212): `[player][count][seat]...`, answered with the i32 index.
 - `MSG_ELIMINATED` (213): `[seat][reason]`.
+- `MSG_HINT` with type `HINT_OPPONENT` (206): `[type][player][seat u64]`, the opponent that this player chose. For everyone.
+- `MSG_RETRY` is not sent nor recorded: after a second wrong answer that player leaves and the duel goes on.
 - `STOC TimeLimit`: `team` is a seat.
 - `MSG_CONFIRM_CARDS`: the core sends one for each player who sees the cards. Each goes to that player only. When
   every opponent sees them, the player who shows them and the spectators get one too. A replay has all of them, one
