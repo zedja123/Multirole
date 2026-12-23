@@ -14,7 +14,7 @@ export interface Config {
   /** The oldest MASQPro that can play ranked matches. */
   minVersion: string;
   /** Where the custom cards are, to tell clients that do not have the current ones. */
-  cards: { repo: string; branch: string } | null;
+  cards: { url: string } | null;
   ranked: { format: string; bestOf: number; settings: RoomSettings };
 }
 
@@ -48,7 +48,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       url: env.DISCORD_URL || "https://discord.com",
     },
     minVersion: env.MIN_VERSION || "0",
-    cards: repo ? { repo, branch: branch || "HEAD" } : null,
+    cards: repo ? { url: `${env.GITHUB_API || "https://api.github.com"}/repos/${repo}/commits/${branch || "HEAD"}` } : null,
     ranked: {
       format: "Ranked",
       bestOf: 3,
