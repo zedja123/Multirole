@@ -1,0 +1,165 @@
+#!/bin/bash
+
+# masqpro - Manages the game servers of this VPS. Run it as the user "masqpro".
+#
+#   masqpro status                    What runs, memory, CPU and rooms
+#   masqpro logs <server> [lines]     Last lines of the log
+#   masqpro start <server>
+#   masqpro stop <server>             Takes no new rooms and waits for the duels
+#   masqpro stop <server> now         Ends the duels too
+#   masqpro restart <server> [now]
+#   masqpro cards <server>            Gets the newest cards, scripts and ban lists
+#   masqpro update <server> <image> [now]   Changes to another version of the server
+#   masqpro back <server> [now]       Returns to the version before the last update
+#   masqpro backup                    Copies settings and replays
+#
+# <server> is "live" or "test".
+
+set -euo pipefail
+
+readonly ROOT=${MASQPRO_ROOT:-$HOME/server}
+readonly KEEP_BACKUPS=${MASQPRO_KEEP_BACKUPS:-14}
+# Longest wait for the duels to end, in seconds.
+readonly DRAIN=${MASQPRO_DRAIN:-5400}
+export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
+
+die() { echo "$*" >&2; exit 1; }
+
+# Sets NAME, DIR, ROOMS, LIST, MEMORY and CPUS.
+server() {
+	case ${1:-} in
+		live) ROOMS=7911 LIST=7922 MEMORY=2g CPUS=1.5 ;;
+		test) ROOMS=7921 LIST=7932 MEMORY=1g CPUS=1 ;;
+		*) die "Say which server: live or test." ;;
+	esac
+	NAME=masqpro-$1 DIR=$ROOT/$1
+}
+
+exists() { docker container inspect "$NAME" &>/dev/null; }
+running() { [[ $(docker container inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null) == true ]]; }
+
+rooms() {
+	curl -fs --max-time 5 "http://127.0.0.1:$LIST/api/getrooms" | grep -o '"roomid"' | wc -l || true
+}
+
+start() {
+	[[ -f $DIR/image ]] || die "The $1 server has no version yet. Use: masqpro update $1 <image>"
+	running && { echo "The $1 server is already running."; return 0; }
+	local image
+	image=$(<"$DIR/image")
+	mkdir -p "$DIR"/{replays,room-logs,sync}
+	[[ -f $DIR/config.json ]] || docker run --rm "$image" cat config.json >"$DIR/config.json"
+	if exists; then docker rm -f "$NAME" >/dev/null; fi
+	docker run -d --name "$NAME" --init --restart unless-stopped \
+		--memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPUS" --pids-limit 2000 --shm-size 512m \
+		--cap-drop ALL --security-opt no-new-privileges \
+		-p "$ROOMS:7911" -p "$LIST:7922" \
+		-v "$DIR/config.json:/multirole/config.json:ro" \
+		-v "$DIR/replays:/multirole/replays" \
+		-v "$DIR/room-logs:/multirole/room-logs" \
+		-v "$DIR/sync:/multirole/sync" \
+		"$image" >/dev/null
+	# The first start downloads the cards.
+	local i
+	for ((i = 0; i < 300; i++)); do
+		if curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$LIST/api/getrooms"; then
+			echo "The $1 server is running."
+			return 0
+		fi
+		(($(docker container inspect -f '{{.RestartCount}}' "$NAME") < 3)) || break
+		sleep 1
+	done
+	docker logs --tail 20 "$NAME" 2>&1
+	docker stop -t 1 "$NAME" >/dev/null
+	die "The $1 server did not start."
+}
+
+stop() {
+	running || { echo "The $1 server is not running."; return 0; }
+	if [[ ${2:-} == now ]]; then
+		docker stop -t 10 "$NAME" >/dev/null
+	else
+		echo "Waiting for $(rooms) rooms to end. No new rooms are accepted."
+		docker stop -t "$DRAIN" "$NAME" >/dev/null
+	fi
+	echo "The $1 server stopped."
+}
+
+update() {
+	local image=${2:-}
+	[[ -n $image ]] || die "Say which version: masqpro update $1 <image>"
+	docker image inspect "$image" &>/dev/null || docker pull "$image"
+	mkdir -p "$DIR"
+	if [[ -f $DIR/image && $(<"$DIR/image") != "$image" ]]; then cp "$DIR/image" "$DIR/previous"; fi
+	stop "$1" "${3:-}"
+	echo "$image" >"$DIR/image"
+	if ! (start "$1"); then
+		[[ -f $DIR/previous ]] || exit 1
+		echo "Returning to the previous version."
+		back "$1" now
+		exit 1
+	fi
+}
+
+back() {
+	[[ -f $DIR/previous ]] || die "There is no previous version of the $1 server."
+	stop "$1" "${2:-}"
+	local image
+	image=$(<"$DIR/previous")
+	mv "$DIR/image" "$DIR/previous"
+	echo "$image" >"$DIR/image"
+	start "$1"
+}
+
+cards() {
+	running || die "The $1 server is not running."
+	local port token
+	while read -r port token; do
+		docker exec "$NAME" curl -fs --max-time 10 -X POST "http://127.0.0.1:$port/$token" >/dev/null || true
+	done < <(grep -oE '"webhook(Port|Token)": *("[^"]*"|[0-9]+)' "$DIR/config.json" | sed -E 's/.*: *//; s/"//g' | paste - -)
+	echo "Asked the $1 server to look for new cards. New rooms use them."
+}
+
+status() {
+	local name
+	for name in live test; do
+		server "$name"
+		if running; then
+			echo "$name: $(docker container inspect -f 'running since {{.State.StartedAt}}, {{.RestartCount}} restarts' "$NAME"), $(rooms) rooms, version $(<"$DIR/image")"
+			docker stats --no-stream --format '  memory {{.MemUsage}}, CPU {{.CPUPerc}}, {{.PIDs}} threads' "$NAME"
+		elif [[ -f $DIR/image ]]; then
+			echo "$name: stopped, version $(<"$DIR/image")"
+		else
+			echo "$name: not installed"
+		fi
+	done
+	free -h | awk '/^Mem/ {print "VPS: " $7 " of memory available of " $2}'
+	df -h "$ROOT" | awk 'END {print "VPS: " $4 " of disk free of " $2}'
+}
+
+backup() {
+	local dest=$ROOT/backups file name paths=()
+	mkdir -p "$dest"
+	for name in live test; do
+		for file in config.json image previous replays; do
+			if [[ -e $ROOT/$name/$file ]]; then paths+=("$name/$file"); fi
+		done
+	done
+	((${#paths[@]})) || die "There is nothing to copy yet."
+	file=$dest/$(date +%Y-%m-%d-%H%M%S).tar.gz
+	# tar gives 1 when a file changes meanwhile, such as a replay being written.
+	tar -C "$ROOT" -czf "$file.part" "${paths[@]}" || (($? == 1))
+	mv "$file.part" "$file"
+	find "$dest" -name '*.tar.gz' -printf '%f\n' | sort -r | tail -n +$((KEEP_BACKUPS + 1)) |
+		while read -r name; do rm -- "$dest/$name"; done
+	echo "Saved $file ($(du -h "$file" | cut -f1))"
+}
+
+command=${1:-}
+case $command in
+	status | backup) "$command" ;;
+	start | stop | update | back | cards) server "${2:-}"; "$command" "${@:2}" ;;
+	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
+	logs) server "${2:-}"; docker logs --tail "${3:-50}" "$NAME" 2>&1 ;;
+	*) sed -n '3,/^$/s/^# \{0,1\}//p' "$0" ;;
+esac
