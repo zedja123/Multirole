@@ -1,5 +1,6 @@
 #ifndef YGOPRO_BANLIST_PARSER_HPP
 #define YGOPRO_BANLIST_PARSER_HPP
+#include <string>
 #include <unordered_map>
 
 #include "Banlist.hpp"
@@ -9,6 +10,7 @@ namespace YGOPro
 
 using BanlistHash = uint32_t;
 using BanlistMap = std::unordered_map<BanlistHash, BanlistPtr>;
+using BanlistNames = std::unordered_map<std::string /*title*/, BanlistHash>;
 
 } // namespace YGOPro
 
@@ -200,8 +202,9 @@ inline bool ParseDomainLine(std::string_view text, Banlist::DomainType& masters,
 } // namespace Detail
 
 template<typename Stream>
-void ParseForBanlists(Stream& stream, BanlistMap& banlists)
+void ParseForBanlists(Stream& stream, BanlistMap& banlists, BanlistNames* names = nullptr)
 {
+	std::string title;
 	BanlistHash hash = Detail::BANLIST_HASH_MAGIC;
 	bool whitelist = false;
 	bool genesys = false;
@@ -216,6 +219,8 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists)
 	{
 		if(hash == Detail::BANLIST_HASH_MAGIC)
 			return;
+		if(names != nullptr)
+			names->insert_or_assign(title, hash);
 		auto banlist = std::make_shared<Banlist>(whitelist, std::move(dict),
 			genesys, genesysCap, std::move(points), domain, std::move(masters),
 			std::move(forbiddenMasters));
@@ -282,6 +287,7 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists)
 		{
 			ConditionallyAdd();
 			// Reset state
+			title = l.substr(1U, l.find_last_not_of(" \t\r"));
 			hash = Detail::BANLIST_HASH_MAGIC;
 			whitelist = false;
 			genesys = false;

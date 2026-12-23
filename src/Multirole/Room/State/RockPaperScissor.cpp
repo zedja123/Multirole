@@ -1,5 +1,9 @@
 #include "../Context.hpp"
 
+#include <random>
+
+#include "../Match.hpp"
+#include "../TimerAggregator.hpp"
 #include "../../YGOPro/Constants.hpp"
 
 namespace Ignis::Multirole::Room
@@ -8,6 +12,8 @@ namespace Ignis::Multirole::Room
 StateOpt Context::operator()(State::RockPaperScissor& /*unused*/) noexcept
 {
 	SendRPS();
+	if(match != nullptr)
+		tagg.ExpiresAfter(TimerAggregator::ROOM_TIMER, Match::CHOICE_TIME);
 	return std::nullopt;
 }
 
@@ -19,6 +25,22 @@ StateOpt Context::operator()(State::RockPaperScissor& s, const Event::ChooseRPS&
 	s.choices[pos.first] = e.value;
 	if((s.choices[0U] == 0U) || (s.choices[1U] == 0U))
 		return std::nullopt;
+	return ResolveRPS(s);
+}
+
+StateOpt Context::operator()(State::RockPaperScissor& s, const Event::TimerExpired& e) noexcept
+{
+	if(!IsRoomTimeOver(e))
+		return std::nullopt;
+	std::uniform_int_distribution<unsigned int> choice(1U, 3U);
+	for(auto& c : s.choices)
+		if(c == 0U)
+			c = static_cast<uint8_t>(choice(rng));
+	return ResolveRPS(s);
+}
+
+StateVariant Context::ResolveRPS(const State::RockPaperScissor& s) noexcept
+{
 	const auto rpsChoice1 = MakeRPSResult(s.choices[0U], s.choices[1U]);
 	SendToTeam(0U, rpsChoice1);
 	SendToTeam(1U, MakeRPSResult(s.choices[1U], s.choices[0U]));
@@ -49,6 +71,7 @@ StateOpt Context::operator()(State::RockPaperScissor& /*unused*/, const Event::C
 		return std::nullopt;
 	}
 	uint8_t winner = 1U - GetSwappedTeam(p.first);
+	ReportConnectionLost(e.client);
 	SendToAll(MakeGameMsg({MSG_WIN, winner, WIN_REASON_CONNECTION_LOST}));
 	SendToAll(MakeDuelEnd());
 	return State::Closing{};

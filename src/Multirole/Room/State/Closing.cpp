@@ -1,10 +1,19 @@
 #include "../Context.hpp"
 
+#include "../Match.hpp"
+#include "../TimerAggregator.hpp"
+
 namespace Ignis::Multirole::Room
 {
 
 StateOpt Context::operator()(State::Closing& /*unused*/) noexcept
 {
+	if(match != nullptr)
+	{
+		// Does nothing if the result is already known.
+		match->Finish(Match::End::SERVER_STOPPED);
+		tagg.Cancel(TimerAggregator::ROOM_TIMER);
+	}
 	{
 		std::scoped_lock lock(mDuelists);
 		for(const auto& kv : duelists)

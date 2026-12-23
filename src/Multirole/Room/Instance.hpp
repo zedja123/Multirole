@@ -8,6 +8,7 @@
 #include <boost/asio/io_context_strand.hpp>
 
 #include "Context.hpp"
+#include "Match.hpp"
 #include "TimerAggregator.hpp"
 #include "../RNG/Xoshiro256.hpp"
 
@@ -28,6 +29,7 @@ public:
 		RNG::Xoshiro256StarStar::StateType seed;
 		YGOPro::BanlistPtr banlist;
 		YGOPro::HostInfo hostInfo;
+		std::unique_ptr<Match> match; // Only if the match service asked for it.
 	};
 
 	// Ctor and registering.
@@ -38,6 +40,12 @@ public:
 
 	// Check if the room state is not Waiting.
 	bool Started() const noexcept;
+
+	// Get the match that the match service asked for, if it is one.
+	Match* GetMatch() const noexcept;
+
+	// Keeps the room of a match open while its players come.
+	void Hold(std::chrono::seconds time) noexcept;
 
 	// Get the notes of the room.
 	const std::string& Notes() const noexcept;
@@ -69,6 +77,7 @@ private:
 	TimerAggregator tagg;
 	const std::string notes;
 	const std::string pass;
+	const std::unique_ptr<Match> match;
 	Context ctx;
 
 	StateVariant state;

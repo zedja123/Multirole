@@ -9,6 +9,7 @@ Instance::Instance(CreateInfo& info) noexcept
 	tagg(*this),
 	notes(std::move(info.notes)),
 	pass(std::move(info.pass)),
+	match(std::move(info.match)),
 	ctx({
 		info.svc,
 		tagg,
@@ -17,7 +18,8 @@ Instance::Instance(CreateInfo& info) noexcept
 		std::move(info.banlist),
 		info.hostInfo,
 		!pass.empty(),
-		notes}),
+		notes,
+		match.get()}),
 	state(State::Waiting{nullptr})
 {}
 
@@ -29,6 +31,16 @@ bool Instance::IsPrivate() const noexcept
 bool Instance::Started() const noexcept
 {
 	return ctx.IsStarted();
+}
+
+Match* Instance::GetMatch() const noexcept
+{
+	return match.get();
+}
+
+void Instance::Hold(std::chrono::seconds time) noexcept
+{
+	tagg.ExpiresAfter(TimerAggregator::ROOM_TIMER, time);
 }
 
 const std::string& Instance::Notes() const noexcept
