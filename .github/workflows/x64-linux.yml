@@ -9,6 +9,7 @@ jobs:
         fetch-depth: 1
     - name: Install dependencies
       run: |
+        sudo apt-get update
         sudo apt-get --no-install-recommends --yes install libfmt-dev libgit2-dev libsqlite3-dev libssl-dev libboost-all-dev ninja-build
         pip install meson
     - name: Meson build
