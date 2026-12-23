@@ -2,7 +2,7 @@
 """Rooms for 3 and 4 players (Domain), tested on a running server with simulated players.
 
   server_test.py <multirole build dir> <MASQPro dir> <LFListsZedja dir> <BabelCDB dir> <CardScripts dir>
-                 [--work DIR] [--duels N] [--only NAME] [--prompts N] [--seed N]
+                 [--work DIR] [--duels N] [--only NAME] [--prompts N] [--seed N] [--running]
 
 Starts multirole with local git repositories, then plays whole duels over the network protocol:
 3 and 4 players with random legal decks, players who surrender, disconnect, run out of time or
@@ -14,6 +14,8 @@ send invalid answers, late spectators, rematches, and the two-player rooms. Chec
  - the saved replay, repeated by the core of MASQPro, gives the same messages.
 
 Needs EDOPRO_CORE and EDOPRO_CACHE like MASQPro's tests/domain (the core that build_core.py makes).
+--running plays on a server that is already on this machine: --port is its port for rooms and --work the
+folder with its "replays". It must use the core and the cards given here.
 The server listens on IPv6 sockets: on a machine without IPv6, build a copy that uses tcp::v4().
 """
 import argparse
@@ -876,9 +878,12 @@ def main():
 	ap.add_argument("--port", type=int, default=17911)
 	ap.add_argument("--jobs", type=int, default=os.cpu_count())
 	ap.add_argument("--no-seats", action="store_true", help="a server without seats.lua: hosting must be refused")
+	ap.add_argument("--running", action="store_true", help="use a server that is already running")
 	a = ap.parse_args()
 	signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-	p = start_server(a)
+	if a.running and not listening(a.port):
+		sys.exit(f"no server on port {a.port}")
+	p = None if a.running else start_server(a)
 	bad = 0
 	try:
 		if a.no_seats:
@@ -896,14 +901,16 @@ def main():
 				print("FAIL" if errors else "ok  ", name, seed, json.dumps(info), flush=True)
 				for e in errors[:6]:
 					print("     ", e[:900])
-		if p.poll() is not None:
+		if p.poll() is not None if p else not listening(a.port):
 			bad += 1
-			print("FAIL the server stopped", p.returncode)
+			print("FAIL the server stopped", p.returncode if p else "")
 		print(f"{len(jobs)} runs, {bad} with problems")
 	finally:
-		p.terminate()
+		if p:
+			p.terminate()
 		try:
-			p.wait(10)
+			if p:
+				p.wait(10)
 		except subprocess.TimeoutExpired:
 			print("FAIL the server does not stop")
 			p.kill()
