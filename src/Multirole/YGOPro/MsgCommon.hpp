@@ -97,6 +97,16 @@ struct HostInfo
 	uint16_t extraRules; // Double deck, Speed duel, etc
 	DeckLimits limits;
 
+	// Domain with 3-4 players (MASQPro): every player for themselves. t0Count
+	// is the number of players, t1Count is 0, and the position of a player in
+	// the room goes from 0 to 3.
+	static constexpr uint64_t DUEL_MULTIPLAYER = 0x4000000000U;
+
+	constexpr bool IsMultiplayer() const noexcept
+	{
+		return (OrDuelFlags(duelFlagsHigh, duelFlagsLow) & DUEL_MULTIPLAYER) != 0U;
+	}
+
 	static constexpr uint64_t OrDuelFlags(uint32_t high, uint32_t low) noexcept
 	{
 		return low | (static_cast<uint64_t>(high) << 32U);

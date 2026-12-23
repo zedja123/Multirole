@@ -172,6 +172,7 @@ IWrapper::Duel HornetWrapper::CreateDuel(const DuelOptions& opts)
 		&opts.dataSupplier,
 		0
 	});
+	Write<OCG_MultiplayerOptions>(wptr, {opts.players, opts.team1, opts.team1});
 	NotifyAndWait(Hornet::Action::OCG_CREATE_DUEL);
 	const auto* rptr = hss->bytes.data();
 	if(Read<int>(rptr) != OCG_DUEL_CREATION_SUCCESS)
@@ -235,6 +236,16 @@ void HornetWrapper::SetResponse(Duel duel, const Buffer& buffer)
 	Write<std::size_t>(wptr, buffer.size());
 	std::memcpy(wptr, buffer.data(), buffer.size());
 	NotifyAndWait(Hornet::Action::OCG_DUEL_SET_RESPONSE);
+}
+
+void HornetWrapper::RemovePlayer(Duel duel, uint8_t team, uint8_t reason)
+{
+	std::scoped_lock lock(mtx);
+	auto* wptr = hss->bytes.data();
+	Write<OCG_Duel>(wptr, duel);
+	Write<uint8_t>(wptr, team);
+	Write<uint8_t>(wptr, reason);
+	NotifyAndWait(Hornet::Action::OCG_DUEL_REMOVE_PLAYER);
 }
 
 int HornetWrapper::LoadScript(Duel duel, std::string_view name, std::string_view str)
@@ -409,6 +420,7 @@ void HornetWrapper::NotifyAndWait(Hornet::Action act)
 		case Hornet::Action::OCG_DUEL_PROCESS:
 		case Hornet::Action::OCG_DUEL_GET_MESSAGE:
 		case Hornet::Action::OCG_DUEL_SET_RESPONSE:
+		case Hornet::Action::OCG_DUEL_REMOVE_PLAYER:
 		case Hornet::Action::OCG_LOAD_SCRIPT:
 		case Hornet::Action::OCG_DUEL_QUERY_COUNT:
 		case Hornet::Action::OCG_DUEL_QUERY:

@@ -36,6 +36,16 @@ struct MsgStartCreateInfo
 	std::size_t t1EdSz; // Team 1 Extra Deck size
 };
 
+// Domain with 3-4 players: one player in MSG_START.
+struct SeatStartInfo
+{
+	uint8_t seat; // Player number in every core message
+	uint8_t pos;  // Position in the room, or place in the replay's name list
+	uint32_t lp;
+	std::size_t deckSz;
+	std::size_t extraSz;
+};
+
 struct QuerySingleRequest
 {
 	uint8_t con;
@@ -83,6 +93,9 @@ struct Query
 	std::vector<uint32_t> counters;
 };
 
+// The player numbers of the core in turn order: 0, 1 and, with more than two
+// players, 6 and 7.
+using Seats = std::vector<uint8_t>;
 using Buffer = std::vector<uint8_t>;
 using Msg = std::vector<uint8_t>;
 using QueryBuffer = std::vector<uint8_t>;
@@ -120,10 +133,14 @@ Msg StripMessageForTeam(uint8_t team, Msg msg) noexcept;
 // amount of cards and sets the LP to the correct amount.
 Msg MakeStartMsg(const MsgStartCreateInfo& info) noexcept;
 
+// MSG_START for 3-4 players: [viewer's seat][count] and, for each one in turn
+// order, [seat][pos][u32 lp][u16 deck][u16 extra].
+Msg MakeMultiplayerStartMsg(const std::vector<SeatStartInfo>& seats) noexcept;
+
 // The following functions process the message and acquires the query requests
 // that are necessary either before distribution or after, respectively.
-std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg) noexcept;
-std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg) noexcept;
+std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg, const Seats& seats) noexcept;
+std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg, const Seats& seats) noexcept;
 
 // Creates MSG_UPDATE_CARD, which is a message that wraps around a single card
 // query from a duel.

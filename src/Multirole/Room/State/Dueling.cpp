@@ -1,11 +1,16 @@
 #include "../Context.hpp"
 
+#include <algorithm>
+
+#include <fmt/format.h>
+
 #include "../TimerAggregator.hpp"
 #include "../../I18N.hpp"
 #include "../../Core/IWrapper.hpp"
 #include "../../Service/LogHandler.hpp"
 #define LOG_INFO(...) svc.logHandler.Log(ErrorCategory::CORE, s.replayId, s.turnCounter, __VA_ARGS__)
 #define LOG_ERROR(...) svc.logHandler.Log(ErrorCategory::CORE, s.replayId, s.turnCounter, __VA_ARGS__)
+#include "../../Service/CoreProvider.hpp"
 #include "../../Service/ReplayManager.hpp"
 #include "../../Service/ScriptProvider.hpp"
 #include "../../YGOPro/CardDatabase.hpp"
@@ -25,13 +30,28 @@ inline void ResetTimers(State::Dueling& s, uint32_t limitInSeconds) noexcept
 	using namespace std::chrono;
 	const auto secs = seconds(limitInSeconds) + GRACE_PERIOD;
 	const auto time = duration_cast<milliseconds>(secs);
-	s.timeRemaining = {time, time};
+	s.timeRemaining.fill(time);
 };
+
+constexpr auto DRAW = Context::DuelFinishReason::DRAW;
+
+constexpr uint8_t WinReason(Context::DuelFinishReason::Reason reason) noexcept
+{
+	using Reason = Context::DuelFinishReason::Reason;
+	switch(reason)
+	{
+	case Reason::REASON_TIMED_OUT: return WIN_REASON_TIMED_OUT;
+	case Reason::REASON_WRONG_RESPONSE: return WIN_REASON_WRONG_RESPONSE;
+	case Reason::REASON_CONNECTION_LOST: return WIN_REASON_CONNECTION_LOST;
+	case Reason::REASON_CORE_CRASHED: return WIN_REASON_INTERNAL_ERROR;
+	default: return WIN_REASON_SURRENDERED;
+	}
+}
 
 constexpr auto CORE_EXC_REASON = Context::DuelFinishReason
 {
 	Context::DuelFinishReason::Reason::REASON_CORE_CRASHED,
-	2U // NOLINT: Draw.
+	DRAW
 };
 
 } // namespace
@@ -97,7 +117,8 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 		seed,
 		HostInfo::OrDuelFlags(hostInfo.duelFlagsHigh, hostInfo.duelFlagsLow),
 		popt,
-		popt
+		popt,
+		static_cast<uint32_t>(seats.size())
 	};
 	try
 	{
@@ -142,13 +163,21 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 	};
 	try
 	{
-		const auto teamCount = GetTeamCounts();
-		for(const auto& kv : duelists)
+		const bool multiplayer = hostInfo.IsMultiplayer();
+		// With 3-4 players the cards are added in turn order, like the
+		// readers of the replay do.
+		std::vector<std::pair<Client::PosType, Client*>> inOrder(duelists.begin(), duelists.end());
+		if(multiplayer)
+			for(std::size_t i = 0U; i < seats.size(); i++)
+				inOrder[i] = *duelists.find({seatTeams[i], uint8_t(0U)});
+		const auto teamCount = multiplayer ? std::array<uint8_t, 2U>{} : GetTeamCounts();
+		uint8_t place = 0U; // In turn order, with 3-4 players.
+		for(const auto& kv : inOrder)
 		{
 			const uint8_t t = kv.first.first;
 			const auto& deck = *kv.second->CurrentDeck();
 			nci.team = nci.con = GetSwappedTeam(t);
-			nci.duelist = (kv.first.second + !!s.currentPos[t]) % teamCount[t];
+			nci.duelist = multiplayer ? 0U : (kv.first.second + !!s.currentPos[t]) % teamCount[t];
 			nci.loc = LOCATION_DECK;
 			auto finalMainDeck = ReversedOrShuffled(deck.Main());
 			for(auto code : finalMainDeck)
@@ -177,7 +206,9 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 				s.core->AddCard(s.duelPtr, dmci);
 				master.push_back(dmci.code);
 			}
-			s.replay->AddDuelist(nci.team, nci.duelist,
+			s.replay->AddDuelist(
+				multiplayer ? 0U : nci.team,
+				multiplayer ? place++ : nci.duelist,
 			{
 				duelists[{t, nci.duelist}]->Name(),
 				std::move(finalMainDeck),
@@ -187,20 +218,51 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 		}
 		s.core->Start(s.duelPtr);
 		// Create and send MSG_START message to clients.
-		auto msgStart = CoreUtils::MakeStartMsg(
+		if(multiplayer)
+		{
+			std::vector<CoreUtils::SeatStartInfo> info;
+			for(const auto seat : seats)
 			{
-				hostInfo.startingLP,
-				s.core->QueryCount(s.duelPtr, 0U, LOCATION_DECK),
-				s.core->QueryCount(s.duelPtr, 0U, LOCATION_EXTRA),
-				s.core->QueryCount(s.duelPtr, 1U, LOCATION_DECK),
-				s.core->QueryCount(s.duelPtr, 1U, LOCATION_EXTRA),
-			});
-		s.replay->RecordMsg(msgStart);
-		SendToTeam(GetSwappedTeam(0U), MakeGameMsg(msgStart));
-		msgStart[1] = 1U;
-		SendToTeam(GetSwappedTeam(1U), MakeGameMsg(msgStart));
-		msgStart[1] = 0xF0 | isTeam1GoingFirst;
-		SendToSpectators(SaveToSpectatorCache(s, MakeGameMsg(msgStart)));
+				info.push_back(
+				{
+					seat,
+					static_cast<uint8_t>(info.size()),
+					hostInfo.startingLP,
+					s.core->QueryCount(s.duelPtr, seat, LOCATION_DECK),
+					s.core->QueryCount(s.duelPtr, seat, LOCATION_EXTRA),
+				});
+			}
+			// The names in the replay are in turn order, the ones in the
+			// room by position.
+			s.replay->RecordMsg(CoreUtils::MakeMultiplayerStartMsg(info));
+			for(auto& i : info)
+				i.pos = seatTeams[i.pos];
+			auto msgStart = CoreUtils::MakeMultiplayerStartMsg(info);
+			for(const auto& i : info)
+			{
+				msgStart[1U] = i.seat;
+				SendToTeam(i.pos, MakeGameMsg(msgStart));
+			}
+			msgStart[1U] = 0xF0U;
+			SendToSpectators(SaveToSpectatorCache(s, MakeGameMsg(msgStart)));
+		}
+		else
+		{
+			auto msgStart = CoreUtils::MakeStartMsg(
+				{
+					hostInfo.startingLP,
+					s.core->QueryCount(s.duelPtr, 0U, LOCATION_DECK),
+					s.core->QueryCount(s.duelPtr, 0U, LOCATION_EXTRA),
+					s.core->QueryCount(s.duelPtr, 1U, LOCATION_DECK),
+					s.core->QueryCount(s.duelPtr, 1U, LOCATION_EXTRA),
+				});
+			s.replay->RecordMsg(msgStart);
+			SendToTeam(GetSwappedTeam(0U), MakeGameMsg(msgStart));
+			msgStart[1] = 1U;
+			SendToTeam(GetSwappedTeam(1U), MakeGameMsg(msgStart));
+			msgStart[1] = 0xF0 | isTeam1GoingFirst;
+			SendToSpectators(SaveToSpectatorCache(s, MakeGameMsg(msgStart)));
+		}
 		// Record queries for deck data.
 		auto RecordDecks = [&](uint8_t team)
 		{
@@ -216,8 +278,8 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 			const auto buffer = s.core->QueryLocation(s.duelPtr, qInfo);
 			s.replay->RecordMsg(MakeUpdateDataMsg(qInfo.con, qInfo.loc, buffer));
 		};
-		RecordDecks(0U);
-		RecordDecks(1U);
+		for(const auto seat : seats)
+			RecordDecks(seat);
 		// Send extra deck queries.
 		auto SendExtraDecks = [&](uint8_t team)
 		{
@@ -233,10 +295,10 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 			const auto buffer = s.core->QueryLocation(s.duelPtr, qInfo);
 			const auto msg = MakeUpdateDataMsg(qInfo.con, qInfo.loc, buffer);
 			s.replay->RecordMsg(msg);
-			SendToTeam(GetSwappedTeam(qInfo.con), MakeGameMsg(msg));
+			SendToTeam(GetTeamOfSeat(qInfo.con), MakeGameMsg(msg));
 		};
-		SendExtraDecks(0U);
-		SendExtraDecks(1U);
+		for(const auto seat : seats)
+			SendExtraDecks(seat);
 	}
 	catch(Core::Exception& e)
 	{
@@ -257,6 +319,17 @@ StateOpt Context::operator()(State::Dueling& s, const Event::ConnectionLost& e) 
 	if(p == Client::POSITION_SPECTATOR)
 	{
 		spectators.erase(&e.client);
+		return std::nullopt;
+	}
+	if(hostInfo.IsMultiplayer())
+	{
+		{
+			std::scoped_lock lock(mDuelists);
+			duelists.erase(p);
+		}
+		goneNames.insert_or_assign(p, e.client.Name());
+		if(const auto dfrOpt = RemoveDuelist(s, p.first, Reason::REASON_CONNECTION_LOST, e.client.Name()); dfrOpt)
+			return Finish(s, *dfrOpt);
 		return std::nullopt;
 	}
 	uint8_t winner = 1U - p.first;
@@ -286,6 +359,11 @@ StateOpt Context::operator()(State::Dueling& s, const Event::Response& e) noexce
 		s.timeRemaining[team] = duration_cast<milliseconds>(ceil<seconds>(delta));
 		tagg.Cancel(team);
 	}
+	if(hostInfo.IsMultiplayer())
+	{
+		s.replier = nullptr; // Until the next question.
+		s.asked = UINT8_MAX;
+	}
 	s.replay->RecordResponse(e.data);
 	try
 	{
@@ -311,6 +389,12 @@ StateOpt Context::operator()(State::Dueling& s, const Event::Surrender& e) noexc
 		spectators.erase(&e.client);
 		return std::nullopt;
 	}
+	if(hostInfo.IsMultiplayer())
+	{
+		if(const auto dfrOpt = RemoveDuelist(s, p.first, Reason::REASON_SURRENDERED, e.client.Name()); dfrOpt)
+			return Finish(s, *dfrOpt);
+		return std::nullopt;
+	}
 	uint8_t winner = 1U - p.first;
 	return Finish(s, DuelFinishReason{Reason::REASON_SURRENDERED, winner});
 }
@@ -318,25 +402,145 @@ StateOpt Context::operator()(State::Dueling& s, const Event::Surrender& e) noexc
 StateOpt Context::operator()(State::Dueling& s, const Event::TimerExpired& e) noexcept
 {
 	using Reason = DuelFinishReason::Reason;
+	if(hostInfo.IsMultiplayer())
+	{
+		// It may have answered while this event was on its way.
+		if(s.replier == nullptr || s.asked != e.team)
+			return std::nullopt;
+		if(const auto dfrOpt = RemoveDuelist(s, e.team, Reason::REASON_TIMED_OUT, s.replier->Name()); dfrOpt)
+			return Finish(s, *dfrOpt);
+		return std::nullopt;
+	}
 	uint8_t winner = 1U - e.team;
 	return Finish(s, DuelFinishReason{Reason::REASON_TIMED_OUT, winner});
 }
 
 // private
 
-Client& Context::GetCurrentTeamClient(State::Dueling& s, uint8_t team) noexcept
+State::Dueling Context::MakeDueling(const std::array<uint8_t, 2U>& currentPos) const
 {
-	return *duelists[{team, s.currentPos[team]}];
+	return State::Dueling
+	{
+		svc.coreProvider.GetCore(),
+		nullptr,
+		0U,
+		0U,
+		nullptr,
+		currentPos,
+		{},
+		{},
+		{},
+		nullptr,
+		std::nullopt,
+		{},
+		{},
+		{},
+		UINT8_MAX
+	};
+}
+
+StateVariant Context::StartMultiplayerDuel()
+{
+	// 3 players sit at the same table, with nobody in the last seat.
+	seats = {uint8_t(0U), uint8_t(1U), uint8_t(6U), uint8_t(7U)};
+	seats.resize(static_cast<std::size_t>(hostInfo.t0Count));
+	seatTeams.clear();
+	for(const auto& kv : duelists)
+		seatTeams.push_back(kv.first.first);
+	std::shuffle(seatTeams.begin(), seatTeams.end(), rng);
+	return MakeDueling({});
+}
+
+Client* Context::GetCurrentTeamClient(State::Dueling& s, uint8_t team) noexcept
+{
+	if(team == UINT8_MAX)
+		return nullptr;
+	const uint8_t pos = hostInfo.IsMultiplayer() ? uint8_t(0U) : s.currentPos[team];
+	const auto it = duelists.find({team, pos});
+	return it != duelists.end() ? it->second : nullptr;
+}
+
+std::optional<Context::DuelFinishReason> Context::RemoveDuelist(
+	State::Dueling& s,
+	uint8_t team,
+	DuelFinishReason::Reason reason,
+	std::string_view name) noexcept
+{
+	if(s.out[team])
+		return std::nullopt; // Only watching since they lost.
+	s.out[team] = true;
+	tagg.Cancel(team);
+	const char* const text = [&]()
+	{
+		using Reason = DuelFinishReason::Reason;
+		switch(reason)
+		{
+		case Reason::REASON_TIMED_OUT: return I18N::CLIENT_ROOM_DUELIST_TIMED_OUT;
+		case Reason::REASON_CONNECTION_LOST: return I18N::CLIENT_ROOM_DUELIST_CONNECTION_LOST;
+		case Reason::REASON_WRONG_RESPONSE: return I18N::CLIENT_ROOM_DUELIST_WRONG_RESPONSE;
+		default: return I18N::CLIENT_ROOM_DUELIST_SURRENDERED;
+		}
+	}();
+	SendToAll(SaveToSpectatorCache(s, MakeChat(CHAT_MSG_TYPE_INFO, fmt::format(fmt::runtime(text), name))));
+	const uint8_t seat = GetSwappedTeam(team);
+	s.replay->RecordPlayerLeft(seat, WinReason(reason));
+	try
+	{
+		s.core->RemovePlayer(s.duelPtr, seat, WinReason(reason));
+	}
+	catch(Core::Exception& e)
+	{
+		LOG_ERROR(I18N::ROOM_DUELING_CORE_EXCEPT_PROCESSING, e.what());
+		return CORE_EXC_REASON;
+	}
+	std::vector<uint8_t> left;
+	for(const auto t : seatTeams)
+		if(!s.out[t])
+			left.push_back(t);
+	if(left.size() == 1U)
+		return DuelFinishReason{reason, left[0U]};
+	if(left.empty())
+		return DuelFinishReason{reason, DRAW};
+	// The core goes on by itself if it was waiting for them. Otherwise it is
+	// still waiting for someone else.
+	if(s.asked != team)
+		return std::nullopt;
+	s.replier = nullptr;
+	s.asked = UINT8_MAX;
+	return Process(s);
 }
 
 std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noexcept
 {
 	using namespace YGOPro::CoreUtils;
+	const bool multiplayer = hostInfo.IsMultiplayer();
+	auto StartTimer = [&](uint8_t team)
+	{
+		if(hostInfo.timeLimitInSeconds == 0U)
+			return;
+		using namespace std::chrono;
+		// Time remaining in seconds.
+		const auto tr = duration_cast<seconds>(s.timeRemaining[team]);
+		// Apparent time remaining (time that is sent to clients).
+		const auto atr = tr - GRACE_PERIOD;
+		// Tick value (seconds as integer) clamped to 0.
+		const auto ticks = uint16_t(std::max(atr.count(), {}));
+		tagg.ExpiresAfter(team, tr);
+		SendToAll(MakeTimeLimit(GetSwappedTeam(team), ticks));
+	};
 	auto PreAnalyzeMsg = [&](const Msg& msg) -> bool
 	{
 		uint8_t msgType = GetMessageType(msg);
 		if(msgType == MSG_RETRY)
 		{
+			// The question is the same one, and from the same player.
+			if(multiplayer)
+			{
+				s.asked = GetTeamOfSeat(GetMessageReceivingTeam(s.lastRequest));
+				s.replier = GetCurrentTeamClient(s, s.asked);
+				if(s.replier == nullptr)
+					return true;
+			}
 			if(s.retryCount[s.replier->Position().first]++ < 1)
 			{
 				s.replier->Send(MakeChat(CHAT_MSG_TYPE_ERROR, I18N::CLIENT_ROOM_MSG_RETRY_ERROR));
@@ -344,6 +548,9 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 					s.replier->Send(MakeGameMsg(s.lastHint));
 				s.replier->Send(MakeGameMsg(s.lastRequest));
 				s.replay->PopBackResponse();
+				// With 3-4 players nobody should be able to stop the others.
+				if(multiplayer)
+					StartTimer(s.asked);
 				return false;
 			}
 		}
@@ -353,7 +560,7 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 		}
 		else if(msgType == MSG_TAG_SWAP)
 		{
-			uint8_t team = GetSwappedTeam(msg[1U]);
+			uint8_t team = GetTeamOfSeat(msg[1U]);
 			s.currentPos[team] = (s.currentPos[team] + 1U) %
 				((team == 0U) ? hostInfo.t0Count : hostInfo.t1Count);
 		}
@@ -369,10 +576,22 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 			ResetTimers(s, hostInfo.timeLimitInSeconds);
 			scriptLogger.SetTurnCounter(++s.turnCounter);
 		}
+		else if(multiplayer && msgType == MSG_ELIMINATED)
+		{
+			if(const uint8_t team = GetTeamOfSeat(msg[1U]); team != UINT8_MAX)
+			{
+				s.out[team] = true;
+				tagg.Cancel(team);
+			}
+		}
 		else if(DoesMessageRequireAnswer(msgType))
 		{
-			uint8_t team = GetSwappedTeam(GetMessageReceivingTeam(msg));
-			s.replier = &GetCurrentTeamClient(s, team);
+			uint8_t team = GetTeamOfSeat(GetMessageReceivingTeam(msg));
+			s.replier = GetCurrentTeamClient(s, team);
+			if(s.replier == nullptr)
+				throw Core::Exception("Question for a player who is not in the duel");
+			if(multiplayer)
+				s.asked = team;
 			s.lastRequest = msg;
 		}
 		return true;
@@ -402,9 +621,9 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 				const auto strippedBuffer = SerializeSingleQuery(query, true);
 				s.replay->RecordMsg(MakeUpdateCardMsg(req.con, req.loc, req.seq, fullBuffer));
 				auto strippedMsg = MakeMsg(strippedBuffer);
-				uint8_t team = GetSwappedTeam(req.con);
+				uint8_t team = GetTeamOfSeat(req.con);
 				SendToTeam(team, MakeMsg(ownerBuffer));
-				SendToTeam(1U - team, strippedMsg);
+				SendToOtherTeams(team, strippedMsg);
 				SendToSpectators(SaveToSpectatorCache(s, std::move(strippedMsg)));
 			}
 			else /*if(std::holds_alternative<QueryLocationRequest>(reqVar))*/
@@ -422,7 +641,7 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 					0U,
 					0U
 				};
-				uint8_t team = GetSwappedTeam(req.con);
+				uint8_t team = GetTeamOfSeat(req.con);
 				const auto fullBuffer = s.core->QueryLocation(s.duelPtr, qInfo);
 				s.replay->RecordMsg(MakeUpdateDataMsg(req.con, req.loc, fullBuffer));
 				if(req.loc == LOCATION_DECK)
@@ -437,57 +656,94 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 				const auto strippedBuffer = SerializeLocationQuery(query, true);
 				auto strippedMsg = MakeMsg(strippedBuffer);
 				SendToTeam(team, MakeMsg(ownerBuffer));
-				SendToTeam(1U - team, strippedMsg);
+				SendToOtherTeams(team, strippedMsg);
 				SendToSpectators(SaveToSpectatorCache(s, std::move(strippedMsg)));
 			}
 		}
 	};
+	// With 3-4 players the core shows cards to each player with a message of
+	// their own: a card that only one player looks at stays hidden from the
+	// others, one shown to every opponent is public.
+	Msg lastConfirm;
+	std::vector<uint8_t> lastViewers;
+	auto DistributeConfirmCards = [&](const Msg& msg) -> bool
+	{
+		constexpr std::size_t VIEWER = 1U;
+		constexpr std::size_t FIRST_CARD_CONTROLLER = 10U;
+		if(GetMessageType(msg) != MSG_CONFIRM_CARDS)
+		{
+			lastViewers.clear();
+			return false;
+		}
+		if(GetMessageDistributionType(msg) != MsgDistType::MSG_DIST_TYPE_EVERYONE ||
+		   msg.size() <= FIRST_CARD_CONTROLLER || msg[VIEWER] == msg[FIRST_CARD_CONTROLLER])
+			return false;
+		if(lastViewers.empty() || lastConfirm.size() != msg.size() ||
+		   !std::equal(msg.begin() + VIEWER + 1U, msg.end(), lastConfirm.begin() + VIEWER + 1U))
+			lastViewers.clear();
+		lastConfirm = msg;
+		lastViewers.push_back(msg[VIEWER]);
+		SendToTeam(GetTeamOfSeat(msg[VIEWER]), MakeGameMsg(msg));
+		// Eliminated players are not shown anything by the core.
+		const auto playing = static_cast<std::size_t>(std::count_if(seatTeams.begin(), seatTeams.end(),
+			[&](uint8_t team){return !s.out[team];}));
+		if(lastViewers.size() + 1U < playing)
+			return true;
+		for(const auto seat : seats)
+			if(std::find(lastViewers.begin(), lastViewers.end(), seat) == lastViewers.end())
+				SendToTeam(GetTeamOfSeat(seat), MakeGameMsg(msg));
+		SendToSpectators(SaveToSpectatorCache(s, MakeGameMsg(msg)));
+		lastViewers.clear();
+		return true;
+	};
 	auto DistributeMsg = [&](const Msg& msg)
 	{
+		// The player who can't answer leaves (PostAnalyzeMsg), the duel goes on:
+		// clients and replays would stop at this message.
+		if(multiplayer && GetMessageType(msg) == MSG_RETRY)
+			return;
 		s.replay->RecordMsg(msg);
+		if(multiplayer && DistributeConfirmCards(msg))
+			return;
 		switch(GetMessageDistributionType(msg))
 		{
 		case MsgDistType::MSG_DIST_TYPE_SPECIFIC_TEAM_DUELIST_STRIPPED:
 		{
 			uint8_t team = GetMessageReceivingTeam(msg);
 			const auto sMsg = StripMessageForTeam(team, msg);
-			auto& client = GetCurrentTeamClient(s, GetSwappedTeam(team));
-			client.Send(MakeGameMsg(sMsg));
+			if(auto* client = GetCurrentTeamClient(s, GetTeamOfSeat(team)); client != nullptr)
+				client->Send(MakeGameMsg(sMsg));
 			break;
 		}
 		case MsgDistType::MSG_DIST_TYPE_SPECIFIC_TEAM_DUELIST:
 		{
 			uint8_t team = GetMessageReceivingTeam(msg);
-			auto& client = GetCurrentTeamClient(s, GetSwappedTeam(team));
-			client.Send(MakeGameMsg(msg));
+			if(auto* client = GetCurrentTeamClient(s, GetTeamOfSeat(team)); client != nullptr)
+				client->Send(MakeGameMsg(msg));
 			break;
 		}
 		case MsgDistType::MSG_DIST_TYPE_SPECIFIC_TEAM:
 		{
 			uint8_t team = GetMessageReceivingTeam(msg);
-			SendToTeam(GetSwappedTeam(team), MakeGameMsg(msg));
+			SendToTeam(GetTeamOfSeat(team), MakeGameMsg(msg));
 			break;
 		}
 		case MsgDistType::MSG_DIST_TYPE_EVERYONE_EXCEPT_TEAM_DUELIST:
 		{
 			uint8_t team = GetMessageReceivingTeam(msg);
 			SendToAllExcept(
-				GetCurrentTeamClient(s, GetSwappedTeam(team)),
+				GetCurrentTeamClient(s, GetTeamOfSeat(team)),
 				SaveToSpectatorCache(s, MakeGameMsg(msg)));
 			break;
 		}
 		case MsgDistType::MSG_DIST_TYPE_EVERYONE_STRIPPED:
 		{
-			const std::array<Msg, 2U> sMsgs =
-			{
-				StripMessageForTeam(0U, msg),
-				StripMessageForTeam(1U, msg)
-			};
-			SendToTeam(GetSwappedTeam(0U), MakeGameMsg(sMsgs[0U]));
-			SendToTeam(GetSwappedTeam(1U), MakeGameMsg(sMsgs[1U]));
+			// Each one sees their own cards, spectators nobody's.
+			for(const auto seat : seats)
+				SendToTeam(GetTeamOfSeat(seat), MakeGameMsg(StripMessageForTeam(seat, msg)));
 			SendToSpectators(
 				SaveToSpectatorCache(s,
-					MakeGameMsg(StripMessageForTeam(1U, sMsgs[0U]))));
+					MakeGameMsg(StripMessageForTeam(UINT8_MAX, msg))));
 			break;
 		}
 		case MsgDistType::MSG_DIST_TYPE_EVERYONE:
@@ -504,30 +760,25 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 		if(msgType == MSG_RETRY)
 		{
 			LOG_ERROR(I18N::ROOM_DUELING_MSG_RETRY_RECEIVED);
+			if(multiplayer)
+			{
+				s.replay->PopBackResponse();
+				if(s.replier == nullptr)
+					return CORE_EXC_REASON;
+				return RemoveDuelist(s, s.asked, Reason::REASON_WRONG_RESPONSE, s.replier->Name());
+			}
 			uint8_t winner = 1U - s.replier->Position().first;
 			return DuelFinishReason{Reason::REASON_WRONG_RESPONSE, winner};
 		}
 		if(msgType == MSG_WIN)
 		{
-			uint8_t winner = (msg[1U] > 1U) ? 2U : GetSwappedTeam(msg[1U]);
+			const uint8_t winner = GetTeamOfSeat(msg[1U]); // DRAW if there is none.
 			return DuelFinishReason{Reason::REASON_DUEL_WON, winner};
 		}
 		if(DoesMessageRequireAnswer(msgType))
 		{
-			SendToAllExcept(*s.replier, MakeGameMsg({MSG_WAITING}));
-			if(hostInfo.timeLimitInSeconds != 0U)
-			{
-				using namespace std::chrono;
-				uint8_t team = GetSwappedTeam(GetMessageReceivingTeam(msg));
-				// Time remaining in seconds.
-				const auto tr = duration_cast<seconds>(s.timeRemaining[team]);
-				// Apparent time remaining (time that is sent to clients).
-				const auto atr = tr - GRACE_PERIOD;
-				// Tick value (seconds as integer) clamped to 0.
-				const auto ticks = uint16_t(std::max(atr.count(), {}));
-				tagg.ExpiresAfter(team, tr);
-				SendToAll(MakeTimeLimit(GetSwappedTeam(team), ticks));
-			}
+			SendToAllExcept(s.replier, MakeGameMsg({MSG_WAITING}));
+			StartTimer(GetTeamOfSeat(GetMessageReceivingTeam(msg)));
 		}
 		return std::nullopt;
 	};
@@ -535,9 +786,9 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 	{
 		if(!PreAnalyzeMsg(msg))
 			return std::nullopt;
-		ProcessQueryRequests(GetPreDistQueryRequests(msg));
+		ProcessQueryRequests(GetPreDistQueryRequests(msg, seats));
 		DistributeMsg(msg);
-		ProcessQueryRequests(GetPostDistQueryRequests(msg));
+		ProcessQueryRequests(GetPostDistQueryRequests(msg, seats));
 		return PostAnalyzeMsg(msg);
 	};
 	try
@@ -577,14 +828,14 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 			LOG_INFO(I18N::ROOM_DUELING_CORE_EXCEPT_DESTRUCTOR, e.what());
 		}
 	}
-	tagg.Cancel(0U);
-	tagg.Cancel(1U);
+	for(uint8_t team = 0U; team < s.timeRemaining.size(); team++)
+		tagg.Cancel(team);
 	auto SendWinMsg = [&](uint8_t reason)
 	{
 		const std::vector<uint8_t> winMsg =
 		{
 			MSG_WIN,
-			(dfr.winner != 2U) ? GetSwappedTeam(dfr.winner) : uint8_t(2U),
+			(dfr.winner != DRAW) ? GetSwappedTeam(dfr.winner) : uint8_t(2U),
 			reason
 		};
 		s.replay->RecordMsg(winMsg);
@@ -600,9 +851,21 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 			SendToAll(MakeSendReplay(s.replay->Bytes()));
 		SendToAll(MakeOpenReplayPrompt());
 	};
+	if(hostInfo.IsMultiplayer())
+	{
+		if(dfr.reason == Reason::REASON_CORE_CRASHED)
+			SendToAll(MakeChat(CHAT_MSG_TYPE_ERROR, I18N::CLIENT_ROOM_CORE_EXCEPT));
+		if(dfr.reason != Reason::REASON_DUEL_WON)
+			SendWinMsg(WinReason(dfr.reason));
+		SendReplay();
+		if(duelists.size() == seats.size())
+			return State::Rematching{nullptr, {}};
+		SendToAll(MakeDuelEnd());
+		return State::Closing{};
+	}
 	auto* turnDecider = [&]() -> Client*
 	{
-		if(dfr.winner <= 1U)
+		if(dfr.winner != DRAW)
 			return duelists[{1U - dfr.winner, 0U}];
 		return duelists[{0U, 0U}];
 	}();
@@ -625,7 +888,7 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 			return State::Rematching{turnDecider, {}};
 		// Match.
 		duelsHad++;
-		if(dfr.winner != 2U)
+		if(dfr.winner != DRAW)
 		{
 			wins[dfr.winner] += (s.matchKillReason.has_value()) ? neededWins : 1U;
 			if(wins[dfr.winner] >= neededWins)

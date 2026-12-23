@@ -44,13 +44,17 @@ struct Dueling
 	uint32_t turnCounter;
 	std::unique_ptr<YGOPro::Replay> replay;
 	std::array<uint8_t, 2U> currentPos;
-	std::array<uint8_t, 2U> retryCount;
+	std::array<uint8_t, 4U> retryCount;
 	std::vector<uint8_t> lastHint;
 	std::vector<uint8_t> lastRequest;
 	Client* replier;
 	std::optional<uint32_t> matchKillReason;
 	std::deque<YGOPro::STOCMsg> spectatorCache;
-	std::array<std::chrono::milliseconds, 2U> timeRemaining;
+	std::array<std::chrono::milliseconds, 4U> timeRemaining;
+	// Domain with 3-4 players: who already lost, surrendered or left, and the
+	// team the core is waiting for (UINT8_MAX: none).
+	std::array<bool, 4U> out;
+	uint8_t asked;
 };
 
 struct Rematching
