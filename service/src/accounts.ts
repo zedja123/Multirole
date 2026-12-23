@@ -5,10 +5,13 @@ import { LADDER_MATCHES, START_RATING } from "./rating.ts";
 export interface Account {
   id: number;
   discord_id: string | null;
+  /** The username of Discord, or its beginning. */
   name: string;
   created: number;
   wait_until: number;
   banned_until: number;
+  /** When Discord was last asked for the name and the photo. */
+  checked: number;
 }
 
 /** The rating and the record of a player in a ranking. */
@@ -26,8 +29,7 @@ interface Attempt {
   state: string;
   expires: number;
   tries: number;
-  discordId?: string;
-  suggestedName?: string;
+  done?: boolean;
   code?: string;
   account?: number;
 }
@@ -37,17 +39,23 @@ const MAX_ATTEMPTS = 5000;
 const MAX_TRIES = 5;
 // Without letters and digits that look alike.
 const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const DELETED = "deleted player";
 
 export const secret = () => randomBytes(24).toString("base64url");
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** Names are shown in the room, which has space for 19 UTF-16 units. */
-export function cleanName(text: string): string | null {
-  const name = text.normalize("NFKC").trim().replace(/ {2,}/g, " ");
-  const ok = name.length >= 3 && name.length <= 19 && /^[\p{L}\p{M}\p{N} ._-]+$/u.test(name) && /[\p{L}\p{N}]/u.test(name);
-  return ok && nameKey(name) !== DELETED ? name : null;
+/** What Discord says about a user. */
+export interface DiscordUser {
+  id: string;
+  username: string;
+  /** Changes with the photo. */
+  photo: string;
 }
+
+/** The room has space for 19 UTF-16 units. */
+const MAX_NAME = 19;
+
+/** Usernames of Discord are unique, with 2 to 32 of these characters. What is left of others can be empty. */
+const cleanName = (username: string) => username.toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, MAX_NAME) || "player";
 
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase();
 
@@ -84,48 +92,22 @@ export class Accounts {
   /** The state for Discord, which is new each time that the page is opened. */
   newState(id: string): string | null {
     const a = this.#attempt(id);
-    if (!a || a.discordId) return null;
+    if (!a || a.done) return null;
     return (a.state = secret());
   }
 
   findByState(state: string): string | null {
-    for (const [id, a] of this.#attempts) if (a.state === state && this.#attempt(id) && !a.discordId) return id;
+    for (const [id, a] of this.#attempts) if (a.state === state && this.#attempt(id) && !a.done) return id;
     return null;
   }
 
-  /** Discord said who it is. Returns the code or, if they have to choose a name first, the key of the form for it. */
-  identify(id: string, discordId: string, suggestedName: string): { code: string } | { form: string } {
+  /** Discord said who it is. Creates the account the first time, and returns the code. */
+  identify(id: string, user: DiscordUser): { code: string; account: Account } | null {
     const a = this.#attempt(id);
-    if (!a || a.discordId) throw new Error("no such attempt");
-    a.discordId = discordId;
-    a.suggestedName = cleanName(suggestedName) ?? "";
-    const account = this.byDiscord(discordId);
-    // Whoever sent the link knows the state, so the form has another key.
-    a.state = secret();
-    return account ? { code: this.#giveCode(a, account.id) } : { form: a.state };
-  }
-
-  needsName(id: string, form: string): { suggestedName: string } | null {
-    const a = this.#attempt(id);
-    return a?.discordId && !a.code && a.state === form ? { suggestedName: a.suggestedName ?? "" } : null;
-  }
-
-  /** Creates the account and returns the code. */
-  chooseName(id: string, form: string, text: string): { code: string } | { error: "invalid" | "taken" | "expired" } {
-    const a = this.#attempt(id);
-    if (!this.needsName(id, form) || !a?.discordId) return { error: "expired" };
-    const name = cleanName(text);
-    if (!name) return { error: "invalid" };
-    // They may have done it in another window.
-    let account = this.byDiscord(a.discordId)?.id;
-    if (account === undefined) {
-      const r = this.#db
-        .prepare("insert into accounts (discord_id, name, name_key, created) values (?, ?, ?, ?) on conflict (name_key) do nothing")
-        .run(a.discordId, name, nameKey(name), this.#now());
-      if (!r.changes) return { error: "taken" };
-      account = Number(r.lastInsertRowid);
-    }
-    return { code: this.#giveCode(a, account) };
+    if (!a || a.done) return null;
+    a.done = true;
+    const account = this.#update(user);
+    return { code: this.#giveCode(a, account.id), account };
   }
 
   #giveCode(a: Attempt, account: number): string {
@@ -178,6 +160,53 @@ export class Accounts {
     return (this.#db.prepare("select * from accounts where name_key = ?").get(nameKey(name)) as Account | undefined) ?? null;
   }
 
+  /** Creates the account, or gives it the current name of the user. */
+  #update(user: DiscordUser): Account {
+    return transaction(this.#db, () => {
+      const id = this.byDiscord(user.id)?.id;
+      const name = this.#freeName(cleanName(user.username), id);
+      if (id === undefined)
+        this.#db.prepare("insert into accounts (discord_id, name, name_key, created) values (?, ?, ?, ?)").run(user.id, name, nameKey(name), this.#now());
+      else this.#db.prepare("update accounts set name = ?, name_key = ? where id = ?").run(name, nameKey(name), id);
+      return this.byDiscord(user.id)!;
+    });
+  }
+
+  /** Two long usernames can begin alike, and someone can take the old username of another. No username has a hyphen. */
+  #freeName(name: string, id?: number): string {
+    for (let n = 1; ; n++) {
+      const end = n === 1 ? "" : `-${n}`;
+      const free = name.slice(0, MAX_NAME - end.length) + end;
+      const owner = this.byName(free);
+      if (!owner || owner.id === id) return free;
+    }
+  }
+
+  /** The current name of someone who has an account. */
+  refresh(user: DiscordUser): void {
+    if (this.byDiscord(user.id)) this.#update(user);
+  }
+
+  setChecked(id: number): void {
+    this.#db.prepare("update accounts set checked = ? where id = ?").run(this.#now(), id);
+  }
+
+  // ---------------------------------------------------------------- photos
+  /** The photo has a key of its own: its address tells nobody the Discord ID. A new photo has a new key. */
+  photo(id: number): { key: string; source: string } | null {
+    return (this.#db.prepare("select key, source from photos where account = ?").get(id) as { key: string; source: string } | undefined) ?? null;
+  }
+
+  photoImage(key: string): Uint8Array | null {
+    return (this.#db.prepare("select image from photos where key = ?").get(key) as { image: Uint8Array } | undefined)?.image ?? null;
+  }
+
+  setPhoto(id: number, source: string, image: Uint8Array): void {
+    // The account can be deleted while the photo is on its way.
+    if (!this.byId(id)?.discord_id) return;
+    this.#db.prepare("insert or replace into photos values (?, ?, ?, ?)").run(id, secret(), source, image);
+  }
+
   ban(id: number, until: number): void {
     this.#db.prepare("update accounts set banned_until = ? where id = ?").run(until, id);
   }
@@ -186,6 +215,7 @@ export class Accounts {
   remove(id: number): void {
     transaction(this.#db, () => {
       this.signOutEverywhere(id);
+      this.#db.prepare("delete from photos where account = ?").run(id);
       this.#db.prepare("update accounts set discord_id = null, name = 'Deleted player', name_key = null where id = ?").run(id);
     });
   }

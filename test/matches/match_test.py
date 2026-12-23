@@ -78,11 +78,11 @@ end
 
 
 class Server:
-	def __init__(self, build, work, src):
+	def __init__(self, build, work, src, **match_api):
 		self.work = work
 		config = json.loads((Path(__file__).parents[2] / "etc/config.json").read_text())
 		config.update(roomHostingPort=ROOMS, lobbyListingPort=LIST, lobbyMaxConnections=-1,
-		              matchApi=dict(address="127.0.0.1", port=API, path="./matches/", keyFile="./key"))
+		              matchApi=dict(address="127.0.0.1", port=API, path="./matches/", keyFile="./key", **match_api))
 		(work / "key").write_text(KEY + "\n")
 		for i, r in enumerate(config["repos"]):
 			r.update(remote=str(src[r["name"]]), webhookPort=18590 + i)

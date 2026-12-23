@@ -2,6 +2,7 @@
 #define CTOSMSG_HPP
 #include <array>
 #include <optional>
+#include <string_view>
 #include "MsgCommon.hpp"
 
 namespace YGOPro
@@ -138,11 +139,36 @@ public:
 	}
 	X(RPSChoice)
 	X(TurnChoice)
-	X(PlayerInfo)
 	X(CreateGame)
 	X(TryKick)
 	X(Rematch)
 #undef X
+
+	std::optional<PlayerInfo> GetPlayerInfo() const noexcept
+	{
+		std::optional<PlayerInfo> p;
+		if(GetLength() != sizeof(PlayerInfo) && !GetPass())
+			return p;
+		p.emplace();
+		std::memcpy(&p.value(), Body(), sizeof(PlayerInfo));
+		return p;
+	}
+
+	// A player who is signed in (MASQPro) adds [u32 "PASS"][text] after
+	// PlayerInfo.
+	std::optional<std::string_view> GetPass() const noexcept
+	{
+		constexpr uint32_t PASS_TRAILER_MAGIC = 0x53534150U;
+		uint32_t magic{};
+		constexpr std::size_t start = sizeof(PlayerInfo) + sizeof(magic);
+		const auto length = static_cast<std::size_t>(GetLength());
+		if(length < start)
+			return std::nullopt;
+		std::memcpy(&magic, Body() + sizeof(PlayerInfo), sizeof(magic));
+		if(magic != PASS_TRAILER_MAGIC)
+			return std::nullopt;
+		return std::string_view(reinterpret_cast<const char*>(Body()) + start, length - start);
+	}
 
 	std::optional<JoinGame> GetJoinGame() const noexcept
 	{

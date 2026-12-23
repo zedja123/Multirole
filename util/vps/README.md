@@ -65,6 +65,8 @@ restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup
 - **Settings of an older server:** `config.json` is copied from the image only on the first start. If `start` says that
   it has no `matchApi` part, copy that part from the `config.json` of the new image
   (`docker run --rm <image> cat config.json`), then restart.
+- **Only for players who are signed in:** `"requireSignIn": true` in the `matchApi` part, then restart. Clients older than
+  the release with passes can no longer enter, so try a real sign-in and update everyone first.
 - **Secrets:** they are in `service.env` in the folder of the server, which only the user `masqpro` can read, and never
   in a backup. Claude Code on this VPS runs as that same user: its instructions forbid reading the file, but no
   technical barrier does.

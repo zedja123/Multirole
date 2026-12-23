@@ -1,5 +1,6 @@
 #ifndef ROOM_CLIENT_HPP
 #define ROOM_CLIENT_HPP
+#include <optional>
 #include <utility>
 #include <queue>
 #include <mutex>
@@ -7,6 +8,7 @@
 #include <boost/asio/io_context_strand.hpp>
 #include <boost/asio/ip/tcp.hpp>
 
+#include "../Endpoint/Pass.hpp"
 #include "../YGOPro/CTOSMsg.hpp"
 #include "../YGOPro/Deck.hpp"
 #include "../YGOPro/STOCMsg.hpp"
@@ -27,13 +29,15 @@ public:
 	using PosType = std::pair<uint8_t, uint8_t>;
 	static constexpr PosType POSITION_SPECTATOR = {UINT8_MAX, UINT8_MAX};
 
-	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, PosType position = POSITION_SPECTATOR) noexcept;
+	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, std::optional<Endpoint::Pass> account, PosType position = POSITION_SPECTATOR) noexcept;
 	~Client() noexcept;
 	void Start() noexcept;
 
 	// Getters
 	const std::string& Ip() const noexcept;
 	const std::string& Name() const noexcept;
+	// Nothing if they are not signed in. The name in a match can be another.
+	const std::optional<Endpoint::Pass>& Account() const noexcept;
 	PosType Position() const noexcept;
 	bool Ready() const noexcept;
 	const YGOPro::Deck* OriginalDeck() const noexcept;
@@ -64,6 +68,7 @@ private:
 	boost::asio::ip::tcp::socket socket;
 	const std::string ip;
 	const std::string name;
+	const std::optional<Endpoint::Pass> account;
 	bool connectionLost;
 	bool disconnecting;
 	PosType position;

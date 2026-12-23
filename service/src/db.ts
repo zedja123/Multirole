@@ -74,6 +74,16 @@ export const migrations = [
   alter table matches add column ranking text;
   update matches set ranking = 'custom' where kind = 'ranked';
   `,
+  // The photo of Discord, and when it was last asked for with the name.
+  `
+  create table photos (
+    account integer primary key references accounts (id),
+    key text not null unique,
+    source text not null,
+    image blob not null
+  ) strict;
+  alter table accounts add column checked integer not null default 0;
+  `,
 ];
 
 export function openDb(path: string): Db {

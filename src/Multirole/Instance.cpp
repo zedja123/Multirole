@@ -100,6 +100,13 @@ Instance::Instance(const boost::json::value& cfg) :
 		std::ifstream f(v->at("keyFile").as_string().data());
 		std::string key;
 		f >> key;
+		const auto* required = v->as_object().if_contains("requireSignIn");
+		const bool requireSignIn = required != nullptr && required->as_bool();
+		// Without a good key nobody can show who they are, and then nobody
+		// enters if they have to.
+		roomHosting.UsePasses(key.size() < MIN_KEY ? std::string() : key, requireSignIn);
+		if(requireSignIn)
+			LOG_INFO(I18N::MULTIROLE_SIGN_IN_REQUIRED);
 		// The other rooms don't need it.
 		if(key.size() < MIN_KEY)
 		{

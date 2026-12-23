@@ -8,7 +8,8 @@ players host themselves are not affected. Without the `matchApi` block in `confi
 	"address": "127.0.0.1",
 	"port": 7980,
 	"path": "./matches/",
-	"keyFile": "./match-api.key"
+	"keyFile": "./match-api.key",
+	"requireSignIn": false
 }
 ```
 
@@ -17,6 +18,8 @@ players host themselves are not affected. Without the `matchApi` block in `confi
 - `path`: results that the service did not confirm yet. It must survive restarts.
 - `keyFile`: a file with the shared key, at least 32 characters (`openssl rand -hex 32`). Without it the server
   starts anyway, without this endpoint, and logs an error.
+- `requireSignIn`: only players who are signed in can host, join or watch, see [below](#players-who-are-signed-in). The
+  default is `false`. When it is `true` and there is no valid key, nobody can enter.
 
 Every request has the header `Authorization: Bearer <key>`. Errors are `{"error": "..."}`.
 
@@ -91,7 +94,28 @@ While the server stops, matches that started go on, and their results are there 
 `DELETE /v1/matches/<id>` confirms a result, which is then forgotten. A match that is in neither list was lost with the
 server and will never have a result. The endpoint is closed while the server stops, so an error only means "ask later".
 
+## Players who are signed in
+
+The service gives its players a pass, and Multirole checks it by itself, with the same key:
+
+```
+contents  = base64url("<unix time when it ends>\n<key of the photo, or nothing>\n<name>")
+pass      = contents + "." + base64url(HMAC-SHA256(key, "pass:" + contents))
+```
+
+- The client adds `PASS` and the text of the pass to the end of `CTOS_PLAYER_INFO`, after the 40 bytes of the name. It
+  sends it to no other server, because who has the pass can use it for two minutes.
+- The name of the pass replaces the one that was sent. A pass that is wrong or over is refused.
+- `STOC_PLAYER_PHOTO` (0xF4): `[position: 1 byte][key: 32 characters]`, after `STOC_HS_PLAYER_ENTER`, for the players with
+  a photo. The image is at `GET /v1/photos/<key>` of the service. Only clients that sent a pass get this message.
+- With `requireSignIn`, players without a pass get `STOC_ERROR_MSG` with the join error 10, after a message in the chat for
+  the clients that do not know it. The tickets of a match are enough by themselves.
+
+**Older clients send no pass, so turn `requireSignIn` on only after a release that does.**
+
 ## Tests
+
+`test/matches/sign_in_test.py` tries good and bad passes, with and without `requireSignIn`.
 
 `test/matches/match_test.py` plays every row of the table on a running server (see its first lines).
 `test/matches/service_test.py` plays ranked matches through the service in `service/`.

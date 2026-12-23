@@ -1,8 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Account, Accounts } from "./accounts.ts";
 import type { Config } from "./config.ts";
+import type { Discord } from "./discord.ts";
 import type { Matches, QueueError } from "./matches.ts";
 import * as pages from "./pages.ts";
+import { PASS_SECONDS, signPass } from "./pass.ts";
 import { ladder, publicProfile } from "./profile.ts";
 
 const MAX_BODY = 4096;
@@ -46,13 +48,13 @@ export interface Parts {
   config: Config;
   accounts: Accounts;
   matches: Matches;
+  discord: Discord;
   /** The current version of the custom cards, or null if it is not known. */
   cards(): string | null;
 }
 
-export function createWeb({ config, accounts, matches, cards }: Parts): Server {
+export function createWeb({ config, accounts, matches, discord, cards }: Parts): Server {
   const signIns = new Limiter(20);
-  const redirectUri = `${config.publicUrl}/signin/callback`;
 
   const profile = (a: Account) => publicProfile(a, accounts, config.rankings);
   const rankingOf = (id: string | null) => {
@@ -60,23 +62,6 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
     if (!ranking) throw new HttpError(400, "no_such_ranking");
     return ranking;
   };
-
-  async function discordUser(code: string): Promise<{ id: string; name: string }> {
-    const { id, secret, url } = config.discord;
-    const signal = AbortSignal.timeout(10_000);
-    const answer = await fetch(`${url}/api/oauth2/token`, {
-      method: "POST",
-      signal,
-      body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "authorization_code", code, redirect_uri: redirectUri }),
-    });
-    if (!answer.ok) throw new Error(`Discord refused the code: ${answer.status}`);
-    const { access_token } = (await answer.json()) as { access_token: string };
-    const me = await fetch(`${url}/api/v10/users/@me`, { signal, headers: { authorization: `Bearer ${access_token}` } });
-    if (!me.ok) throw new Error(`Discord did not say who it is: ${me.status}`);
-    const user = (await me.json()) as { id: string; username: string; global_name: string | null };
-    if (!/^\d+$/.test(user.id)) throw new Error("Discord gave no id");
-    return { id: user.id, name: user.global_name ?? user.username };
-  }
 
   // ---------------------------------------------------------------- pages
   async function web(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -94,14 +79,6 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
     const expired = () => html(410, pages.message("This sign-in is over", "Choose Sign in again in MASQPro."));
     const [, first, second, third] = url.pathname.split("/");
 
-    if (req.method === "POST" && url.pathname === "/signin/name") {
-      signIns.check(address(req));
-      const form = new URLSearchParams(await readBody(req));
-      const [id, key, name] = ["id", "form", "name"].map((n) => form.get(n) ?? "") as [string, string, string];
-      const r = accounts.chooseName(id, key, name);
-      if ("code" in r) return void html(200, pages.code(r.code));
-      return void (r.error === "expired" ? expired() : html(422, pages.chooseName(id, key, name, r.error)));
-    }
     if (req.method !== "GET" && req.method !== "HEAD") return void html(405, pages.message("Not possible", "This page can only be read."));
     if (url.pathname === "/") return void html(200, pages.home(config.downloadUrl, config.rankings.map(({ id, name }) => ({ name, players: ladder(accounts, id, 20) }))));
     if (url.pathname === "/privacy") return void html(200, pages.privacy());
@@ -114,23 +91,21 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
       if (!code) return void html(400, pages.message("You did not sign in", "Discord was not allowed to say who you are. Choose Sign in again in MASQPro."));
       let user;
       try {
-        user = await discordUser(code);
+        user = await discord.signIn(code);
       } catch (e) {
         console.error("Sign-in:", e instanceof Error ? e.message : e);
         return void html(502, pages.message("Discord did not answer", "Choose Sign in again in MASQPro."));
       }
-      let r;
-      try {
-        r = accounts.identify(id, user.id, user.name);
-      } catch {
-        return void expired();
-      }
-      return void html(200, "code" in r ? pages.code(r.code) : pages.chooseName(id, r.form, accounts.needsName(id, r.form)!.suggestedName));
+      const r = accounts.identify(id, user);
+      if (!r) return void expired();
+      // The code does not wait for the photo.
+      void discord.savePhoto(r.account, user);
+      return void html(200, pages.code(r.code));
     }
     if (first === "signin" && second && third === undefined) {
       const state = accounts.newState(second);
       if (!state) return void expired();
-      const query = new URLSearchParams({ client_id: config.discord.id, response_type: "code", scope: "identify", redirect_uri: redirectUri, state });
+      const query = new URLSearchParams({ client_id: config.discord.id, response_type: "code", scope: "identify", redirect_uri: discord.redirectUri, state });
       return void res
         .writeHead(302, { location: `${config.discord.url}/oauth2/authorize?${query}`, "cache-control": "no-store", "referrer-policy": "no-referrer" })
         .end();
@@ -208,6 +183,8 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
   }
 
   function state(a: Account) {
+    void discord.refresh(a);
+    const photo = accounts.photo(a.id)?.key ?? "";
     const { queue, match, playing } = matches.status(a.id);
     return {
       queue,
@@ -216,7 +193,9 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
       /** Seconds until the player can look for a match again. */
       wait: Math.max(0, Math.ceil((Math.max(a.wait_until, a.banned_until) - Date.now()) / 1000)),
       banned: a.banned_until > Date.now(),
-      profile: profile(a),
+      profile: { ...profile(a), photo },
+      /** Shows the game server who the player is, there and nowhere else. */
+      pass: config.multirole.key ? { text: signPass(config.multirole.key, a.name, photo), seconds: PASS_SECONDS, host: config.game.host, port: config.game.port } : null,
       /** For the client to check the decks before the search. The room has the last word. */
       rules: config.rankings.map(({ id, settings: { banlist, allowed } }) => ({ id, banlist, allowed })),
     };
@@ -226,6 +205,14 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
     try {
       const url = new URL(req.url ?? "/", "http://service");
       if (url.pathname === "/health") return void res.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
+      const photo = req.method === "GET" && /^\/v1\/photos\/([\w-]+)$/.exec(url.pathname)?.[1];
+      if (photo) {
+        const image = accounts.photoImage(photo);
+        if (!image) throw new HttpError(404, "not_found");
+        return void res
+          .writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" })
+          .end(image);
+      }
       if (!url.pathname.startsWith("/v1/")) return await web(req, res, url);
       const answer = await api(req, url);
       sendJson(res, 200, answer);

@@ -15,10 +15,6 @@ a { color: var(--main); }
 .soft { color: var(--soft); }
 .button, button { display: inline-block; font: inherit; font-weight: 600; padding: .6rem 1.2rem; border: 0; border-radius: .4rem;
   background: var(--main); color: var(--back); text-decoration: none; cursor: pointer; }
-input { font: inherit; padding: .55rem .7rem; border: 1px solid var(--soft); border-radius: .4rem; background: transparent;
-  color: inherit; width: 19ch; max-width: 100%; }
-label { display: block; font-weight: 600; margin-bottom: .35rem; }
-.error { color: light-dark(#a3221b, #ff9a91); }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: .4rem .5rem .4rem 0; border-bottom: 1px solid var(--line); }
 th { font-weight: 600; color: var(--soft); }
@@ -38,7 +34,7 @@ export const home = (downloadUrl: string, ladders: { name: string; players: Ladd
     "MASQPro",
     `<p>Yu-Gi-Oh! duels online, with official and custom cards.</p>
 <p><a class="button" href="${e(downloadUrl)}">Download MASQPro</a></p>
-<p>Casual rooms need no account. For ranked matches and Discord challenges, open MASQPro and choose Sign in.</p>
+<p>To play online, open MASQPro and sign in with Discord. LAN, duels against the computer, replays and the deck editor need no account.</p>
 ${ladders
   .map(
     ({ name, players }) => `<h2>${e(name)} ladder</h2>
@@ -65,23 +61,6 @@ export const code = (text: string) =>
 <p><strong>Only type it if you started this sign-in yourself.</strong> Never tell it to someone else: they could play with your account.</p>`,
   );
 
-const NAME_ERRORS = {
-  invalid: "Use 3 to 19 letters, numbers, spaces, dots, hyphens or underscores.",
-  taken: "Another player has this name. Choose a different one.",
-};
-
-export const chooseName = (id: string, form: string, name: string, error?: keyof typeof NAME_ERRORS) =>
-  page(
-    "Choose your name",
-    `<p>Opponents and the ladder show it.</p>
-<form method="post" action="/signin/name">
-<input type="hidden" name="id" value="${e(id)}"><input type="hidden" name="form" value="${e(form)}">
-<label for="name">Name in MASQPro</label>
-${error ? `<p class="error" id="error" role="alert">${NAME_ERRORS[error]}</p>` : ""}
-<p><input id="name" name="name" value="${e(name)}" minlength="3" maxlength="19" required autofocus autocomplete="nickname"${error ? ` aria-invalid="true" aria-describedby="error"` : ""}></p>
-<p><button>Create account</button></p></form>`,
-  );
-
 export const join = (appId: string, downloadUrl: string) =>
   page(
     "Your duel is ready",
@@ -98,11 +77,11 @@ export const privacy = () =>
     "Your data",
     `<p>An account keeps:</p>
 <ul><li>your Discord ID, to recognise you. Your e-mail address, servers and friends are never asked for.</li>
-<li>the name that you chose</li>
+<li>your Discord username and photo, which are read again about once a day while you use MASQPro</li>
 <li>your rating in each ranking, and any suspension</li>
 <li>your ranked matches and challenges, with the decks and the numbers of the replays</li>
 <li>when you last used each computer that is signed in</li></ul>
-<p>Your name, ratings and records are public. Casual duels are not linked to an account.</p>
+<p>Your username, ratings and records are public, and the players in your rooms see your photo. Your Discord ID is not shown to them. Casual duels are not saved in your account.</p>
 <h2>Deleting it</h2>
-<p>Choose Delete account in MASQPro. Your Discord ID and name are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks.</p>`,
+<p>Choose Delete account in MASQPro. Your Discord ID, username and photo are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks.</p>`,
   );

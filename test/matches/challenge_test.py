@@ -76,10 +76,10 @@ def main():
 		st.until(lambda: "Multirole answers" in (work / "service.log").read_text())
 		discord("ready")
 		pairs = []
-		for i, name in enumerate(FORMATS):
+		for i in range(len(FORMATS)):
 			st.HEADERS["X-Forwarded-For"] = f"10.0.0.{i}"  # The service limits the sign-ins of one address.
 			ids = [f"10000000000000{i}001", f"10000000000000{i}002"]
-			pairs.append((ids, [st.sign_in(x, f"{name} {j}") for j, x in enumerate(ids)]))
+			pairs.append((ids, [st.sign_in(x) for x in ids]))
 		(ana, bia), keys = pairs[0]
 		before = [st.api("GET", "/v1/me", key=k)["rankings"] for k in keys]
 

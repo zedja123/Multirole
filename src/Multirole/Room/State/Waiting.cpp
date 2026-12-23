@@ -71,6 +71,7 @@ StateOpt Context::operator()(State::Waiting& s, const Event::Join& e) noexcept
 	if(TryEmplaceDuelist(e.client))
 	{
 		SendToAll(MakePlayerEnter(e.client));
+		SendPhotoToAll(e.client);
 		SendToAll(MakePlayerChange(e.client));
 		e.client.Send(MakeTypeChange(e.client, s.host == &e.client));
 		if(const auto specSize = spectators.size(); specSize > 0U)
@@ -98,6 +99,7 @@ StateOpt Context::operator()(State::Waiting& s, const Event::ToDuelist& e) noexc
 		{
 			spectators.erase(&e.client);
 			SendToAll(MakePlayerEnter(e.client));
+			SendPhotoToAll(e.client);
 			SendToAll(MakePlayerChange(e.client));
 			SendToAll(MakeWatchChange(spectators.size()));
 			e.client.Send(MakeTypeChange(e.client, s.host == &e.client));
@@ -316,6 +318,7 @@ void Context::JoinMatch(Client& client) noexcept
 		duelists.insert_or_assign(client.Position(), &client);
 	}
 	SendToAll(MakePlayerEnter(client));
+	SendPhotoToAll(client);
 	SendToAll(MakePlayerChange(client));
 	client.Send(MakeTypeChange(client, false));
 	SendDuelistsInfo(client);

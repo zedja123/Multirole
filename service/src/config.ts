@@ -10,7 +10,7 @@ export interface Config {
   /** Address of the game server for players. */
   game: { host: string; port: number };
   multirole: { url: string; key: string };
-  discord: { id: string; secret: string; token: string; url: string };
+  discord: { id: string; secret: string; token: string; url: string; cdn: string };
   /** The oldest MASQPro that can play ranked matches. */
   minVersion: string;
   /** Where the custom cards are, to tell clients that do not have the current ones. */
@@ -46,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       secret: env.DISCORD_CLIENT_SECRET || "",
       token: env.DISCORD_BOT_TOKEN || "",
       url: env.DISCORD_URL || "https://discord.com",
+      cdn: env.DISCORD_CDN || env.DISCORD_URL || "https://cdn.discordapp.com",
     },
     minVersion: env.MIN_VERSION || "0",
     cards: repo ? { url: `${env.GITHUB_API || "https://api.github.com"}/repos/${repo}/commits/${branch || "HEAD"}` } : null,
