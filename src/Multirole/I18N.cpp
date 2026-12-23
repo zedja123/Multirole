@@ -58,7 +58,7 @@ Str CLIENT_ROOM_HOSTING_MULTIPLAYER_OLD_CLIENT =
 Str CLIENT_ROOM_HOSTING_MULTIPLAYER_UNAVAILABLE =
 	"This server does not support duels with 3 or 4 players yet.";
 Str CLIENT_ROOM_HOSTING_SIGN_IN_REQUIRED =
-	"This server is for players who are signed in with Discord. Sign in from the main menu of MASQPro, or update it if there is no such button.";
+	"Sign in with Discord to play on this server. If you cannot find it, update MASQPro.";
 Str CLIENT_ROOM_HOSTING_SIGN_IN_INVALID =
 	"The server could not check who you are. Wait a few seconds and try again.";
 Str CLIENT_ROOM_DUELIST_SURRENDERED = "{0} surrendered.";
