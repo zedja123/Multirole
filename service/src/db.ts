@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 export type Db = DatabaseSync;
 
 // One entry for each version of the database. Never change one that was released: add another.
-const migrations = [
+export const migrations = [
   `
   create table accounts (
     id integer primary key,
@@ -53,6 +53,26 @@ const migrations = [
   create index matches_a on matches (a, created);
   create index matches_b on matches (b, created);
   create index matches_open on matches (created) where ended is null;
+  `,
+  // Several rankings instead of one, which had custom cards.
+  `
+  create table standings (
+    account integer not null references accounts (id),
+    ranking text not null,
+    rating real not null default 1500,
+    wins integer not null default 0,
+    losses integer not null default 0,
+    draws integer not null default 0,
+    primary key (account, ranking)
+  ) strict, without rowid;
+  create index standings_ladder on standings (ranking, rating);
+  insert into standings select id, 'custom', rating, wins, losses, draws from accounts where wins + losses + draws > 0;
+  alter table accounts drop column rating;
+  alter table accounts drop column wins;
+  alter table accounts drop column losses;
+  alter table accounts drop column draws;
+  alter table matches add column ranking text;
+  update matches set ranking = 'custom' where kind = 'ranked';
   `,
 ];
 

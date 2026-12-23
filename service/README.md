@@ -15,9 +15,8 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 | `DISCORD_BOT_TOKEN` | For the bot. Without it there is no bot |
 | `GAME_HOST`, `GAME_PORT` | Address of Multirole for players. Default: the host of `PUBLIC_URL`, 7911 |
 | `MULTIROLE_URL`, `MATCH_API_KEY_FILE` | Match endpoint. Default: `http://server:7980`, `/run/secrets/match-api.key` |
-| `RANKED_BANLIST` | Title of the ban list of ranked matches, or words of it. Default: `Ranked` |
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
-| `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused. Empty: not checked |
+| `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused in the ranking with custom cards. Empty: not checked |
 | `GITHUB_API` | Where that commit is read. Default: `https://api.github.com`; only tests change it |
 | `DATABASE`, `PORT` | Default: `data/service.db`, 8080 |
 
@@ -33,10 +32,10 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `POST /v1/signin` | `{id, secret, url}`. The client opens `url` in the browser, where the player signs in and gets a code |
 | `POST /v1/signin/finish` `{id, secret, code}` | `{token, profile}`, or 403 `wrong_code`: 5 tries, 10 minutes |
 | `POST /v1/signout`, `GET /v1/me`, `DELETE /v1/me` | The session and the account |
-| `POST /v1/queue` `{version, cards}` | Looks for a match. Errors: `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
+| `POST /v1/queue` `{version, cards, ranking}` | Looks for a match, in one ranking at a time. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
 | `DELETE /v1/queue` | Stops looking |
 | `GET /v1/status` | `{queue, match, playing, wait, banned, profile}`. Must be asked at least every 30 s to stay in the queue |
-| `GET /v1/history`, `GET /v1/ladder` | Matches of the player; best players |
+| `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
 
 `match` is `{id, kind, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
 `ticket` as the password within `expires` seconds. It is there until the match ends: a player who leaves the room before
@@ -44,9 +43,18 @@ the duel has one minute to come back.
 
 ## Rules
 
-- Ranked: best of 3. Opponents within 100 points, 50 more every 15 s, anyone after 3 minutes.
+- Three rankings, in `src/rankings.ts`. Each has its own queue, ratings and ladder, and an account can play in all of them:
+
+  | Id | Cards | Ban list |
+  |---|---|---|
+  | `tcg` | TCG | the current TCG list |
+  | `ocg` | OCG | the current OCG list |
+  | `custom` | TCG, OCG and custom | `Ranked` of ZedjaCustomCards: the current list of the World Championship, with the limits of custom cards |
+
+- The lists change by themselves: Multirole looks for new ones every 10 minutes (`updateMinutes` in its config).
+- Best of 3. Opponents within 100 points, 50 more every 15 s, anyone after 3 minutes.
 - Elo from 1500, K = 40 for 20 matches and 20 after them. Only the match counts, not the duels.
-- Only the first 3 matches in 24 hours between the same two players are rated. The ladder shows players with 10.
+- Only the first 3 matches in 24 hours between the same two players are rated in a ranking. The ladder shows players with 10.
 - Who does not come to a ranked match, or is not ready, waits 5 minutes. Challenges are not rated.
 - The sign-in code protects against a link sent by someone else: only the page shows it, and only the client that
   started the sign-in can use it. The database has hashes of the session tokens, not the tokens.

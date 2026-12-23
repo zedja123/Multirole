@@ -18,6 +18,7 @@ import {
 	Routes,
 } from "discord.js";
 import { BackendError, type BotBackend, type ChallengeResult } from "../bot-backend.ts";
+import { rankings } from "../rankings.ts";
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
 import { commands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
@@ -270,26 +271,26 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		await interaction.reply({
 			embeds: [
 				new EmbedBuilder().setTitle(escapeMarkdown(profile.name)).addFields(
-					{ name: "Rating", value: String(profile.rating), inline: true },
-					{ name: "Record", value: record(profile), inline: true },
-					{
-						name: "Ladder",
-						value: profile.ladderPosition === null ? "Not enough matches yet" : `#${profile.ladderPosition}`,
-						inline: true,
-					},
+					profile.rankings.map((ranking) => ({
+						name: ranking.name,
+						value:
+							`Rating ${ranking.rating}, ${record(ranking)}\n` +
+							(ranking.ladderPosition === null ? "Not enough matches for the ladder yet" : `#${ranking.ladderPosition} on the ladder`),
+					})),
 				),
 			],
 		});
 	}
 
 	async function ladder(interaction: ChatInputCommandInteraction): Promise<void> {
-		const lines = (await backend.ladder(LADDER_SIZE)).map(
+		const ranking = rankings.find(({ id }) => id === interaction.options.getString("ranking")) ?? rankings[0]!;
+		const lines = (await backend.ladder(ranking.id, LADDER_SIZE)).map(
 			(entry) => `**${entry.position}.** ${escapeMarkdown(entry.name)}, ${entry.rating} (${record(entry)})`,
 		);
 		await interaction.reply({
 			embeds: [
 				new EmbedBuilder()
-					.setTitle("Ranked ladder")
+					.setTitle(`${ranking.name} ladder`)
 					.setDescription(lines.join("\n") || "Nobody has played enough ranked matches yet."),
 			],
 		});

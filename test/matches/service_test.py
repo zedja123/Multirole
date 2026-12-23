@@ -88,7 +88,7 @@ class Ranked(mt.Match):
 	"""A match that the service asked for, played with the messages that it gives to the clients."""
 	def __init__(self, keys):
 		for k in keys:
-			api("POST", "/v1/queue", dict(version="1.0.15", cards=""), k)
+			api("POST", "/v1/queue", dict(version="1.0.15", cards="", ranking="custom"), k)
 		m = [until(lambda: api("GET", "/v1/status", key=k)["match"]) for k in keys]
 		assert m[0]["id"] == m[1]["id"] and m[0]["port"] == mt.ROOMS, m
 		self.id, self.room, self.tickets, self.p = m[0]["id"], m[0]["room"], [x["ticket"] for x in m], [None, None]
@@ -101,14 +101,14 @@ def main():
 	server = mt.SERVER = mt.Server(build, work, mt.make_repos(work, core, scripts))
 	env = dict(os.environ, PORT=str(PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
 	           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{DISCORD}", GAME_PORT=str(mt.ROOMS),
-	           MULTIROLE_URL=f"http://127.0.0.1:{mt.API}", MATCH_API_KEY_FILE=str(work / "key"), RANKED_BANLIST="Match test", CARDS_REPO="")
+	           MULTIROLE_URL=f"http://127.0.0.1:{mt.API}", MATCH_API_KEY_FILE=str(work / "key"), CARDS_REPO="")
 	log = open(work / "service.log", "a")
 	start = lambda: subprocess.Popen(["node", "src/main.ts"], cwd=SERVICE, env=env, stdout=log, stderr=log)
 	service = start()
 	try:
 		until(lambda: "Multirole answers" in (work / "service.log").read_text())
 		keys = [sign_in("11", "Ana"), sign_in("22", "Bia")]
-		rating = lambda: [api("GET", "/v1/me", key=k)["rating"] for k in keys]
+		rating = lambda: [api("GET", "/v1/me", key=k)["rankings"][2]["rating"] for k in keys]
 		idle = lambda: not any(api("GET", "/v1/status", key=k)["playing"] for k in keys)
 
 		m = Ranked(keys)

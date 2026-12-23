@@ -68,7 +68,7 @@ end
 	db.commit()
 	db.close()
 	(src["banlists"] / "test.lflist.conf").write_text(f"#[Match test]\n!2026.11 Match test\n#Forbidden\n{BANNED} 0 --Card\n!2026.10 Match test\n{CUSTOM} 0\n"
-	                                                  f"!Match test other\n{CUSTOM} 0\n")
+	                                                  f"!Match test other\n{CUSTOM} 0\n!Ranked\n{BANNED} 0\n")
 	shutil.copy(core, src["bin"] / "libocgcore.so")
 	env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null")
 	for d in src.values():

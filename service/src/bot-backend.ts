@@ -20,8 +20,14 @@ export interface RoomSettings {
   deck?: { main?: [number, number]; extra?: [number, number]; side?: [number, number] };
 }
 
-export interface PublicProfile {
+/** One of the rankings, each with its own queue, ratings and ladder. */
+export interface RankingName {
+  id: string;
+  /** As it is shown. */
   name: string;
+}
+
+export interface Standing {
   rating: number;
   wins: number;
   losses: number;
@@ -30,7 +36,14 @@ export interface PublicProfile {
   ladderPosition: number | null;
 }
 
-export interface LadderEntry extends Omit<PublicProfile, "ladderPosition"> {
+export interface PublicProfile {
+  name: string;
+  /** All of them, also those where the player has no match yet. */
+  rankings: (RankingName & Standing)[];
+}
+
+export interface LadderEntry extends Omit<Standing, "ladderPosition"> {
+  name: string;
   position: number;
 }
 
@@ -69,7 +82,8 @@ export interface BotBackend {
   signInUrl: string;
   downloadUrl: string;
   profile(discordId: string): Promise<PublicProfile | null>;
-  ladder(limit: number): Promise<LadderEntry[]>;
+  /** The best players of a ranking, by its id. */
+  ladder(ranking: string, limit: number): Promise<LadderEntry[]>;
   /** The players have 10 minutes to enter. Throws a BackendError. */
   createChallengeRoom(request: ChallengeRequest): Promise<{ id: string; joinUrl: string }>;
   onChallengeEnd(listener: (id: string, result: ChallengeResult) => void): void;
