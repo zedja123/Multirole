@@ -16,11 +16,10 @@ const EPHEMERAL = 64;
 
 const player = (name: string, ladderPosition: number | null = null): PublicProfile => ({
 	name,
-	rating: 1510,
-	wins: 7,
-	losses: 3,
-	draws: 0,
-	ladderPosition,
+	rankings: [
+		{ id: "tcg", name: "TCG", rating: 1510, wins: 7, losses: 3, draws: 0, ladderPosition },
+		{ id: "ocg", name: "OCG", rating: 1500, wins: 0, losses: 0, draws: 0, ladderPosition: null },
+	],
 });
 
 class FakeBackend implements BotBackend {
@@ -35,8 +34,9 @@ class FakeBackend implements BotBackend {
 	async profile(id: string) {
 		return this.profiles[id] ?? null;
 	}
-	async ladder() {
-		return Object.values(this.profiles).map((profile, i) => ({ ...profile, position: i + 1 }));
+	async ladder(ranking: string) {
+		const players = Object.values(this.profiles).map(({ name, rankings }) => ({ ...rankings.find(({ id }) => id === ranking)!, name }));
+		return players.map((player, i) => ({ ...player, position: i + 1 }));
 	}
 	async createChallengeRoom(request: Parameters<BotBackend["createChallengeRoom"]>[0]) {
 		this.requests.push(request);
@@ -242,12 +242,16 @@ test("rank, ladder and links", async () => {
 	await start();
 	const own = (await discord.callback(discord.command("rank", {}, { user: ANA }))).data.embeds[0];
 	assert.equal(own.title, "Ana\\*");
-	assert.deepEqual(own.fields.map((field: any) => field.value), ["1510", "7 won, 3 lost", "#2"]);
+	assert.deepEqual(own.fields.map((field: any) => field.value), [
+		"Rating 1510, 7 won, 3 lost\n#2 on the ladder",
+		"Rating 1500, 0 won, 0 lost\nNot enough matches for the ladder yet",
+	]);
 	const other = (await discord.callback(discord.command("rank", { player: BRUNO }, { user: ANA }))).data.embeds[0];
-	assert.equal(other.fields[2].value, "Not enough matches yet");
+	assert.match(other.fields[0].value, /Not enough matches/);
 	const none = (await discord.callback(discord.command("rank", { player: NO_ACCOUNT }, { user: ANA }))).data;
 	assert.equal(none.flags, EPHEMERAL);
-	const ladder = (await discord.callback(discord.command("ladder", {}, { user: ANA }))).data.embeds[0];
+	const ladder = (await discord.callback(discord.command("ladder", { ranking: "tcg" }, { user: ANA }))).data.embeds[0];
+	assert.equal(ladder.title, "TCG ladder");
 	assert.match(ladder.description, /^\*\*1\.\*\* Ana\\\*, 1510 \(7 won, 3 lost\)\n/);
 	const links = (await discord.callback(discord.command("masqpro", {}, { user: ANA }))).data;
 	assert.equal(links.components[1].components[0].url, serverInviteUrl(APPLICATION_ID));

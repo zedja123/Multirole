@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import type { Account, Accounts } from "./accounts.ts";
+import { type Account, type Accounts, played } from "./accounts.ts";
 import { BackendError, type ChallengeRequest, type ChallengeResult, type RoomSettings } from "./bot-backend.ts";
 import { type Db, transaction } from "./db.ts";
 import type { GameServer, MatchResult } from "./multirole.ts";
+import type { Ranking } from "./rankings.ts";
 import { newRating, searchRange } from "./rating.ts";
 
 const RANKED_HOLD = 90;
@@ -19,6 +20,7 @@ export type QueueError = "busy" | "wait" | "banned" | "server_down";
 
 interface Waiting {
   id: number;
+  ranking: Ranking;
   since: number;
   seen: number;
 }
@@ -26,6 +28,8 @@ interface Waiting {
 interface MatchRow {
   id: string;
   kind: "ranked" | "challenge";
+  /** null for a challenge. */
+  ranking: string | null;
   format: string;
   a: number;
   b: number;
@@ -51,7 +55,8 @@ export interface MatchMessage {
   id: string;
   kind: "ranked" | "challenge";
   opponent: string;
-  opponentRating: number;
+  /** null in a challenge. */
+  opponentRating: number | null;
   format: string;
   room: number;
   ticket: string;
@@ -71,17 +76,10 @@ export interface HistoryEntry {
   ratingChange: number | null;
 }
 
-export interface RankedOptions {
-  format: string;
-  bestOf: number;
-  settings: RoomSettings;
-}
-
 export class Matches {
   #db: Db;
   #accounts: Accounts;
   #server: GameServer;
-  #ranked: RankedOptions;
   #now: () => number;
   #queue = new Map<number, Waiting>();
   /** Players of a ranked match whose room is not there yet: without one, they go back to the queue. */
@@ -93,11 +91,10 @@ export class Matches {
   #polling = false;
   #listeners: ((id: string, result: ChallengeResult) => void)[] = [];
 
-  constructor(db: Db, accounts: Accounts, server: GameServer, ranked: RankedOptions, now: () => number = Date.now) {
+  constructor(db: Db, accounts: Accounts, server: GameServer, now: () => number = Date.now) {
     this.#db = db;
     this.#accounts = accounts;
     this.#server = server;
-    this.#ranked = ranked;
     this.#now = now;
   }
 
@@ -114,13 +111,14 @@ export class Matches {
   }
 
   // ---------------------------------------------------------------- queue
-  enter(account: Account): QueueError | null {
+  /** Whoever waits in another ranking changes to this one. */
+  enter(account: Account, ranking: Ranking): QueueError | null {
     const now = this.#now();
     if (account.banned_until > now) return "banned";
     if (account.wait_until > now) return "wait";
     if (this.#open(account.id)) return "busy";
     if (!this.#serverUp) return "server_down";
-    if (!this.#queue.has(account.id)) this.#queue.set(account.id, { id: account.id, since: now, seen: now });
+    if (this.#queue.get(account.id)?.ranking !== ranking) this.#queue.set(account.id, { id: account.id, ranking, since: now, seen: now });
     return null;
   }
 
@@ -130,14 +128,15 @@ export class Matches {
   }
 
   /** The state of a player. Asking for it keeps them in the queue. */
-  status(id: number): { queue: { seconds: number } | null; match: MatchMessage | null; playing: boolean } {
+  status(id: number): { queue: { ranking: string; seconds: number } | null; match: MatchMessage | null; playing: boolean } {
     const now = this.#now();
     const waiting = this.#queue.get(id);
     if (waiting) waiting.seen = now;
     const m = this.#open(id);
     // Also after its time, for whoever comes back to the room before the duel. Multirole refuses the others.
     const match = m && m.room !== null ? this.#message(m, id) : null;
-    return { queue: waiting ? { seconds: Math.floor((now - waiting.since) / 1000) } : null, match, playing: m !== null };
+    const queue = waiting ? { ranking: waiting.ranking.id, seconds: Math.floor((now - waiting.since) / 1000) } : null;
+    return { queue, match, playing: m !== null };
   }
 
   #message(m: MatchRow, id: number): MatchMessage {
@@ -146,7 +145,7 @@ export class Matches {
       id: m.id,
       kind: m.kind,
       opponent: opponent.name,
-      opponentRating: Math.round(opponent.rating),
+      opponentRating: m.ranking === null ? null : Math.round(this.#accounts.record(opponent.id, m.ranking).rating),
       format: m.format,
       room: m.room!,
       ticket: m.a === id ? m.ticket_a : m.ticket_b,
@@ -167,14 +166,14 @@ export class Matches {
     // Who waits the longest chooses first, the closest rating.
     const waiting = [...this.#queue.values()]
       .sort((x, y) => x.since - y.since)
-      .map((w) => ({ w, rating: this.#accounts.byId(w.id)!.rating, range: searchRange((now - w.since) / 1000) }));
+      .map((w) => ({ w, rating: this.#accounts.record(w.id, w.ranking.id).rating, range: searchRange((now - w.since) / 1000) }));
     const pairs: [Waiting, Waiting][] = [];
     const used = new Set<number>();
     for (const x of waiting) {
       if (used.has(x.w.id)) continue;
       let best: (typeof waiting)[number] | null = null;
       for (const y of waiting) {
-        if (y === x || used.has(y.w.id)) continue;
+        if (y === x || y.w.ranking !== x.w.ranking || used.has(y.w.id)) continue;
         const distance = Math.abs(x.rating - y.rating);
         if (distance <= Math.max(x.range, y.range) && (!best || distance < Math.abs(x.rating - best.rating))) best = y;
       }
@@ -188,9 +187,8 @@ export class Matches {
           this.#queue.delete(id);
           this.#pairing.add(id);
         }
-        const { format, bestOf, settings } = this.#ranked;
         try {
-          await this.#create("ranked", x.id, y.id, format, bestOf, settings, RANKED_HOLD);
+          await this.#create(x.ranking, x.id, y.id, x.ranking.name, x.ranking.bestOf, x.ranking.settings, RANKED_HOLD);
         } catch (e) {
           console.error("No room for a ranked match:", e instanceof Error ? e.message : e);
           this.#nextTry = this.#now() + RETRY_TIME;
@@ -203,15 +201,16 @@ export class Matches {
     );
   }
 
-  async #create(kind: MatchRow["kind"], a: number, b: number, format: string, bestOf: number, settings: RoomSettings, hold: number) {
+  /** Without a ranking it is a challenge. */
+  async #create(ranking: Ranking | null, a: number, b: number, format: string, bestOf: number, settings: RoomSettings, hold: number) {
     const id = randomBytes(12).toString("base64url");
     // 14 bytes are 19 characters, the most that fits in the password of a room.
     const tickets = [a, b].map(() => randomBytes(14).toString("base64url"));
     const now = this.#now();
     this.#creating.add(id);
     this.#db
-      .prepare("insert into matches (id, kind, format, a, b, ticket_a, ticket_b, created, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, kind, format, a, b, tickets[0]!, tickets[1]!, now, now + hold * 1000);
+      .prepare("insert into matches (id, kind, ranking, format, a, b, ticket_a, ticket_b, created, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, ranking ? "ranked" : "challenge", ranking?.id ?? null, format, a, b, tickets[0]!, tickets[1]!, now, now + hold * 1000);
     try {
       const players = [a, b].map((p, i) => ({ name: this.#accounts.byId(p)!.name, ticket: tickets[i]! }));
       const room = await this.#server.create({ id, players, holdSeconds: hold, bestOf, settings });
@@ -236,7 +235,7 @@ export class Matches {
     this.leave(a);
     this.leave(b);
     try {
-      return await this.#create("challenge", a, b, format, bestOf, settings, CHALLENGE_HOLD);
+      return await this.#create(null, a, b, format, bestOf, settings, CHALLENGE_HOLD);
     } catch (e) {
       console.error("No room for a challenge:", e instanceof Error ? e.message : e);
       throw new BackendError("server_down");
@@ -288,7 +287,7 @@ export class Matches {
         m.score_b = r.duels.filter((d) => d.winner === 1).length;
         if (r.counts) {
           m.winner = r.winner;
-          if (m.kind === "ranked") this.#rate(m);
+          if (m.ranking !== null) this.#rate(m, m.ranking);
         } else if (m.kind === "ranked" && r.end === "not_ready") {
           [m.a, m.b].forEach((p, i) => {
             if (r.absent[i]) this.#db.prepare("update accounts set wait_until = ? where id = ?").run(now + ABSENT_WAIT, p);
@@ -306,23 +305,21 @@ export class Matches {
     if (m?.kind === "challenge") this.#tell(m, r);
   }
 
-  #rate(m: MatchRow): void {
+  #rate(m: MatchRow, ranking: string): void {
     const { n } = this.#db
-      .prepare("select count(*) as n from matches where rated = 1 and ended > ? and ((a = ? and b = ?) or (a = ? and b = ?))")
-      .get(this.#now() - DAY, m.a, m.b, m.b, m.a) as { n: number };
+      .prepare("select count(*) as n from matches where rated = 1 and ranking = ? and ended > ? and ((a = ? and b = ?) or (a = ? and b = ?))")
+      .get(ranking, this.#now() - DAY, m.a, m.b, m.b, m.a) as { n: number };
     if (n >= RATED_PER_DAY) return;
-    const [a, b] = [this.#accounts.byId(m.a)!, this.#accounts.byId(m.b)!];
+    const [a, b] = [this.#accounts.record(m.a, ranking), this.#accounts.record(m.b, ranking)];
     const score = m.winner === null ? 0.5 : 1 - m.winner;
-    const played = (p: Account) => p.wins + p.losses + p.draws;
     m.rated = 1;
     m.rating_a = a.rating;
     m.rating_b = b.rating;
     m.new_rating_a = newRating(a.rating, played(a), b.rating, score);
     m.new_rating_b = newRating(b.rating, played(b), a.rating, 1 - score);
-    const update = this.#db.prepare("update accounts set rating = ?, wins = wins + ?, losses = losses + ?, draws = draws + ? where id = ?");
-    const draw = Number(m.winner === null);
-    update.run(m.new_rating_a, Number(m.winner === 0), Number(m.winner === 1), draw, a.id);
-    update.run(m.new_rating_b, Number(m.winner === 1), Number(m.winner === 0), draw, b.id);
+    const [won, lost, draw] = [0, 1, null].map((w) => Number(m.winner === w)) as [number, number, number];
+    this.#accounts.setRecord(m.a, ranking, { rating: m.new_rating_a, wins: a.wins + won, losses: a.losses + lost, draws: a.draws + draw });
+    this.#accounts.setRecord(m.b, ranking, { rating: m.new_rating_b, wins: b.wins + lost, losses: b.losses + won, draws: b.draws + draw });
   }
 
   #tell(m: MatchRow, r: { end: string; counts?: boolean }): void {

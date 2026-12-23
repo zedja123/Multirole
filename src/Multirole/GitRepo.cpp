@@ -25,6 +25,12 @@ int CredCb(git_cred** out, const char* /*unused*/, const char* /*unused*/, unsig
 	return git_cred_userpass_plaintext_new(out, cred.first.c_str(), cred.second.c_str());
 }
 
+std::chrono::minutes GetUpdateInterval(const boost::json::value& opts)
+{
+	const auto* const minutes = opts.as_object().if_contains("updateMinutes");
+	return std::chrono::minutes(minutes != nullptr ? minutes->to_number<unsigned short>() : 0U);
+}
+
 } // namespace
 
 // public
@@ -35,8 +41,11 @@ GitRepo::GitRepo(Service::LogHandler& lh, boost::asio::io_context& ioCtx, const 
 	token(opts.at("webhookToken").as_string().data()),
 	remote(opts.at("remote").as_string().data()),
 	path(opts.at("path").as_string().data()),
-	repo(nullptr)
+	repo(nullptr),
+	updateInterval(GetUpdateInterval(opts)),
+	updateTimer(ioCtx)
 {
+	WaitForUpdate();
 	if(const auto* const cred = opts.as_object().if_contains("credentials"); cred)
 	{
 		credPtr = std::make_unique<Credentials>(
@@ -89,20 +98,43 @@ void GitRepo::Callback(std::string_view payload)
 		LOG_ERROR(I18N::GIT_REPO_WEBHOOK_NO_TOKEN);
 		return;
 	}
+	if(Update())
+		LOG_INFO(I18N::GIT_REPO_FINISHED_UPDATING);
+}
+
+bool GitRepo::Update()
+{
 	try
 	{
 		Fetch();
 		const GitDiff diff = GetFilesDiff();
+		if(diff.removed.empty() && diff.added.empty())
+			return true;
 		ResetToFetchHead();
-		LOG_INFO(I18N::GIT_REPO_FINISHED_UPDATING);
-		if(!diff.removed.empty() || !diff.added.empty())
-			for(auto& obs : observers)
-				obs->OnDiff(path, diff);
+		LOG_INFO(I18N::GIT_REPO_NEW_FILES, path.string(), diff.added.size());
+		for(auto& obs : observers)
+			obs->OnDiff(path, diff);
+		return true;
 	}
 	catch(const std::exception& e)
 	{
 		LOG_ERROR(I18N::GIT_REPO_UPDATE_EXCEPT, e.what());
+		return false;
 	}
+}
+
+void GitRepo::WaitForUpdate()
+{
+	if(updateInterval == std::chrono::minutes::zero())
+		return;
+	updateTimer.expires_after(updateInterval);
+	updateTimer.async_wait([this](boost::system::error_code ec)
+	{
+		if(ec)
+			return;
+		Update();
+		WaitForUpdate();
+	});
 }
 
 bool GitRepo::CheckIfRepoExists() const

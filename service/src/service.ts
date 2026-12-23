@@ -1,9 +1,10 @@
 import type { AddressInfo } from "node:net";
-import { type Account, Accounts } from "./accounts.ts";
+import { Accounts } from "./accounts.ts";
 import type { BotBackend } from "./bot-backend.ts";
 import type { Config } from "./config.ts";
 import { openDb } from "./db.ts";
 import { createWeb } from "./http.ts";
+import { ladder, publicProfile } from "./profile.ts";
 import { Matches } from "./matches.ts";
 import { connectMultirole } from "./multirole.ts";
 
@@ -21,7 +22,7 @@ export interface Service {
 export async function startService(config: Config): Promise<Service> {
   const db = openDb(config.database);
   const accounts = new Accounts(db);
-  const matches = new Matches(db, accounts, connectMultirole(config.multirole.url, config.multirole.key), config.ranked);
+  const matches = new Matches(db, accounts, connectMultirole(config.multirole.url, config.multirole.key));
 
   let cards: string | null = null;
   async function readCards(): Promise<void> {
@@ -60,15 +61,14 @@ export async function startService(config: Config): Promise<Service> {
   void readCards();
   const cardsTimer = setInterval(readCards, CARDS_TIME);
 
-  const player = (a: Account) => ({ name: a.name, rating: Math.round(a.rating), wins: a.wins, losses: a.losses, draws: a.draws });
   const backend: BotBackend = {
     signInUrl: `${config.publicUrl}/`,
     downloadUrl: config.downloadUrl,
     async profile(discordId) {
       const a = accounts.byDiscord(discordId);
-      return a && { ...player(a), ladderPosition: accounts.ladderPosition(a) };
+      return a && publicProfile(a, accounts, config.rankings);
     },
-    ladder: async (limit) => accounts.ladder(limit).map((a, i) => ({ position: i + 1, ...player(a) })),
+    ladder: async (ranking, limit) => ladder(accounts, ranking, limit),
     async createChallengeRoom(request) {
       const id = await matches.createChallenge(request);
       return { id, joinUrl: `${config.publicUrl}/join/${id}` };

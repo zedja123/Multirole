@@ -1,19 +1,25 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { type Db, transaction } from "./db.ts";
-import { LADDER_MATCHES } from "./rating.ts";
+import { LADDER_MATCHES, START_RATING } from "./rating.ts";
 
 export interface Account {
   id: number;
   discord_id: string | null;
   name: string;
-  rating: number;
-  wins: number;
-  losses: number;
-  draws: number;
   created: number;
   wait_until: number;
   banned_until: number;
 }
+
+/** The rating and the record of a player in a ranking. */
+export interface RankedRecord {
+  rating: number;
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+export const played = (r: RankedRecord) => r.wins + r.losses + r.draws;
 
 interface Attempt {
   secret: string;
@@ -184,21 +190,35 @@ export class Accounts {
     });
   }
 
-  ladder(limit: number): Account[] {
+  // ---------------------------------------------------------------- rankings
+  record(id: number, ranking: string): RankedRecord {
+    const row = this.#db.prepare("select rating, wins, losses, draws from standings where account = ? and ranking = ?").get(id, ranking);
+    return (row as RankedRecord | undefined) ?? { rating: START_RATING, wins: 0, losses: 0, draws: 0 };
+  }
+
+  setRecord(id: number, ranking: string, r: RankedRecord): void {
+    this.#db.prepare("insert or replace into standings values (?, ?, ?, ?, ?, ?)").run(id, ranking, r.rating, r.wins, r.losses, r.draws);
+  }
+
+  ladder(ranking: string, limit: number): (RankedRecord & { name: string })[] {
     return this.#db
-      .prepare("select * from accounts where wins + losses + draws >= ? and discord_id is not null order by rating desc, id limit ?")
-      .all(LADDER_MATCHES, limit) as unknown as Account[];
+      .prepare(
+        `select name, rating, wins, losses, draws from standings join accounts on id = account
+         where ranking = ? and wins + losses + draws >= ? and discord_id is not null order by rating desc, id limit ?`,
+      )
+      .all(ranking, LADDER_MATCHES, limit) as unknown as (RankedRecord & { name: string })[];
   }
 
   /** null until they have enough rated matches. */
-  ladderPosition(a: Account): number | null {
-    if (a.wins + a.losses + a.draws < LADDER_MATCHES || !a.discord_id) return null;
+  ladderPosition(id: number, ranking: string): number | null {
+    const r = this.record(id, ranking);
+    if (played(r) < LADDER_MATCHES) return null;
     const { n } = this.#db
       .prepare(
-        `select count(*) as n from accounts where wins + losses + draws >= ? and discord_id is not null
-         and (rating > ? or (rating = ? and id < ?))`,
+        `select count(*) as n from standings join accounts on id = account
+         where ranking = ? and wins + losses + draws >= ? and discord_id is not null and (rating > ? or (rating = ? and id < ?))`,
       )
-      .get(LADDER_MATCHES, a.rating, a.rating, a.id) as { n: number };
+      .get(ranking, LADDER_MATCHES, r.rating, r.rating, id) as { n: number };
     return n + 1;
   }
 }

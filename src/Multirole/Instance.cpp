@@ -133,6 +133,9 @@ int Instance::Run() noexcept
 	for(unsigned int i = 0U; i < hostingConcurrency; i++)
 		boost::asio::dispatch(threads, [&]{lIoCtx.run();});
 	webhooks.join();
+	// Closes repositories (so other process can acquire locks). Not before that
+	// thread ends, as it can be in the middle of an update.
+	repos.clear();
 	threads.join();
 	LOG_INFO(I18N::MULTIROLE_GOODBYE);
 	return EXIT_SUCCESS;
@@ -145,7 +148,6 @@ void Instance::Stop() noexcept
 	LOG_INFO(I18N::MULTIROLE_CLEANING_UP);
 	auxIoCtx.stop(); // Finishes execution of thread created in Instance::Run
 	lIoCtxGuard.reset(); // Allows hosting threads to finish execution
-	repos.clear(); // Closes repositories (so other process can acquire locks)
 	lobbyListing.Stop();
 	roomHosting.Stop();
 	if(matchApi)

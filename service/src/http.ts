@@ -3,6 +3,7 @@ import type { Account, Accounts } from "./accounts.ts";
 import type { Config } from "./config.ts";
 import type { Matches, QueueError } from "./matches.ts";
 import * as pages from "./pages.ts";
+import { ladder, publicProfile } from "./profile.ts";
 
 const MAX_BODY = 4096;
 
@@ -53,14 +54,12 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
   const signIns = new Limiter(20);
   const redirectUri = `${config.publicUrl}/signin/callback`;
 
-  const profile = (a: Account) => ({
-    name: a.name,
-    rating: Math.round(a.rating),
-    wins: a.wins,
-    losses: a.losses,
-    draws: a.draws,
-    ladderPosition: accounts.ladderPosition(a),
-  });
+  const profile = (a: Account) => publicProfile(a, accounts, config.rankings);
+  const rankingOf = (id: string | null) => {
+    const ranking = config.rankings.find((r) => r.id === id);
+    if (!ranking) throw new HttpError(400, "no_such_ranking");
+    return ranking;
+  };
 
   async function discordUser(code: string): Promise<{ id: string; name: string }> {
     const { id, secret, url } = config.discord;
@@ -104,7 +103,7 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
       return void (r.error === "expired" ? expired() : html(422, pages.chooseName(id, key, name, r.error)));
     }
     if (req.method !== "GET" && req.method !== "HEAD") return void html(405, pages.message("Not possible", "This page can only be read."));
-    if (url.pathname === "/") return void html(200, pages.home(config.downloadUrl, accounts.ladder(20)));
+    if (url.pathname === "/") return void html(200, pages.home(config.downloadUrl, config.rankings.map(({ id, name }) => ({ name, players: ladder(accounts, id, 20) }))));
     if (url.pathname === "/privacy") return void html(200, pages.privacy());
     if (first === "join" && second && third === undefined) return void html(200, pages.join(config.discord.id, config.downloadUrl));
     if (url.pathname === "/signin/callback") {
@@ -184,9 +183,10 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
         const account = me();
         const body = await readJson(req);
         if (isOlder(text(body, "version"), config.minVersion)) throw new HttpError(426, "old_version");
-        const current = cards();
+        const ranking = rankingOf(text(body, "ranking"));
+        const current = ranking.customCards && cards();
         if (current && text(body, "cards") !== current) throw new HttpError(426, "old_cards");
-        const error: QueueError | null = matches.enter(account);
+        const error: QueueError | null = matches.enter(account, ranking);
         if (error) throw new HttpError(error === "server_down" ? 503 : 409, error);
         return state(account);
       }
@@ -200,7 +200,7 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
       case "GET /v1/history":
         return { matches: matches.history(me().id, limit(50)) };
       case "GET /v1/ladder":
-        return { players: accounts.ladder(limit(100)).map((a, i) => ({ position: i + 1, ...profile(a), ladderPosition: undefined })) };
+        return { players: ladder(accounts, rankingOf(url.searchParams.get("ranking")).id, limit(100)) };
     }
     throw new HttpError(404, "not_found");
   }

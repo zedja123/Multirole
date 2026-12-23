@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import type { RoomSettings } from "./bot-backend.ts";
+import { type Ranking, rankings } from "./rankings.ts";
 
 export interface Config {
   port: number;
@@ -15,7 +15,7 @@ export interface Config {
   minVersion: string;
   /** Where the custom cards are, to tell clients that do not have the current ones. */
   cards: { url: string } | null;
-  ranked: { format: string; bestOf: number; settings: RoomSettings };
+  rankings: readonly Ranking[];
 }
 
 /** Reads the environment and the file of secrets, which wins over it. */
@@ -49,10 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     minVersion: env.MIN_VERSION || "0",
     cards: repo ? { url: `${env.GITHUB_API || "https://api.github.com"}/repos/${repo}/commits/${branch || "HEAD"}` } : null,
-    ranked: {
-      format: "Ranked",
-      bestOf: 3,
-      settings: { banlist: env.RANKED_BANLIST || "Ranked", allowed: 7, prerelease: false, timeLimit: 180 },
-    },
+    rankings,
   };
 }
