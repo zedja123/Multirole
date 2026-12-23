@@ -4,6 +4,7 @@ import {
 	SlashCommandBuilder,
 	type RESTPostAPIApplicationCommandsJSONBody,
 } from "discord.js";
+import { rankings } from "../rankings.ts";
 import { formats } from "./formats.ts";
 
 // Servers that added the bot, and any conversation of a player who added it to their own account.
@@ -31,9 +32,17 @@ export const commands: RESTPostAPIApplicationCommandsJSONBody[] = [
 				.addChoices({ name: "Single duel", value: 1 }, { name: "Best of 3", value: 3 }),
 		)
 		.toJSON(),
-	command("rank", "Show a player's rating and record")
+	command("rank", "Show a player's ratings and records")
 		.addUserOption((option) => option.setName("player").setDescription("You if you don't choose"))
 		.toJSON(),
-	command("ladder", "Show the top ranked players").toJSON(),
+	command("ladder", "Show the top players of a ranking")
+		.addStringOption((option) =>
+			option
+				.setName("ranking")
+				.setDescription("Which ranking")
+				.setRequired(true)
+				.addChoices(rankings.map(({ id, name }) => ({ name, value: id }))),
+		)
+		.toJSON(),
 	command("masqpro", "Download MASQPro, sign in, or add this bot to a server").toJSON(),
 ];

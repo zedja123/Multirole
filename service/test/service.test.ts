@@ -122,7 +122,9 @@ async function signIn(discordId: string, name?: string): Promise<string> {
   assert.equal(done.status, 200);
   return done.body.token;
 }
-const enter = (key: string) => api("POST", "/v1/queue", key, { version: "1.0.15", cards: "" });
+const enter = (key: string, ranking = "tcg", cards = "") => api("POST", "/v1/queue", key, { version: "1.0.15", cards, ranking });
+const nothing = { rating: 1500, wins: 0, losses: 0, draws: 0, ladderPosition: null };
+const tcg = async (key: string) => (await api("GET", "/v1/me", key)).body.rankings[0];
 const status = async (key: string) => (await api("GET", "/v1/status", key)).body;
 
 let ana: string, bia: string;
@@ -134,7 +136,14 @@ test("a new player signs in, and the key works after a restart", async () => {
   await start();
   const { status, body } = await api("GET", "/v1/me", ana);
   assert.equal(status, 200);
-  assert.deepEqual(body, { name: "Ana", rating: 1500, wins: 0, losses: 0, draws: 0, ladderPosition: null });
+  assert.deepEqual(body, {
+    name: "Ana",
+    rankings: [
+      { id: "tcg", name: "TCG", ...nothing },
+      { id: "ocg", name: "OCG", ...nothing },
+      { id: "custom", name: "TCG + OCG + Custom", ...nothing },
+    ],
+  });
   assert.equal((await api("GET", "/v1/me", "nonsense")).status, 401);
 });
 
@@ -173,7 +182,10 @@ test("names are unique and safe to show", async () => {
 });
 
 test("clients that are too old are refused", async () => {
-  assert.equal((await api("POST", "/v1/queue", ana, { version: "1.0.9", cards: "" })).body.error, "old_version");
+  assert.equal((await api("POST", "/v1/queue", ana, { version: "1.0.9", cards: "", ranking: "tcg" })).body.error, "old_version");
+  assert.equal((await enter(ana, "chess")).body.error, "no_such_ranking");
+  assert.equal((await api("GET", "/v1/ladder?ranking=ocg")).status, 200);
+  assert.equal((await api("GET", "/v1/ladder")).status, 400);
 });
 
 async function rankedMatch(): Promise<string> {
@@ -191,6 +203,7 @@ async function rankedMatch(): Promise<string> {
   assert.deepEqual(room.players[0], { name: "Ana", ticket: a.ticket });
   assert.equal(room.options.bestOf, 3);
   assert.equal(room.options.prerelease, false);
+  assert.deepEqual([room.options.banlist, room.options.allowed, a.format, a.opponentRating], ["TCG", 1, "TCG", (await tcg(bia)).rating]);
   return a.id;
 }
 
@@ -203,8 +216,9 @@ test("a ranked match changes the ratings once, even if the result comes twice", 
   await until(async () => !(await status(ana)).playing);
   results.push(again);
   await until(() => !results.length);
-  assert.deepEqual((await status(ana)).profile, { name: "Ana", rating: 1520, wins: 1, losses: 0, draws: 0, ladderPosition: null });
-  assert.equal((await status(bia)).profile.rating, 1480);
+  assert.deepEqual((await status(ana)).profile.rankings[0], { ...nothing, id: "tcg", name: "TCG", rating: 1520, wins: 1 });
+  assert.equal((await status(ana)).profile.rankings[2].rating, 1500);
+  assert.equal((await tcg(bia)).rating, 1480);
   const { matches } = (await api("GET", "/v1/history", bia)).body;
   assert.equal(matches.length, 1);
   assert.deepEqual(matches[0].score, [1, 2]);
@@ -218,7 +232,7 @@ test("matches that do not count, and matches lost by the server", async () => {
   assert.equal((await enter(bia)).body.error, "wait");
   assert.ok((await status(bia)).wait > 290);
   assert.equal((await status(ana)).wait, 0);
-  assert.equal((await status(ana)).profile.rating, 1520);
+  assert.equal((await tcg(ana)).rating, 1520);
 });
 
 test("a player who stops asking leaves the queue; a server that is down gives no matches", async () => {
@@ -247,7 +261,7 @@ test("a challenge is not rated, and the bot hears how it ended", async () => {
   assert.equal(rooms.get(id).options.duelFlags, 5);
   assert.deepEqual(rooms.get(id).options.main, [40, 60]);
   const { match } = await status(bia);
-  assert.deepEqual([match.kind, match.format, match.opponent], ["challenge", "TCG", "Ana"]);
+  assert.deepEqual([match.kind, match.format, match.opponent, match.opponentRating], ["challenge", "TCG", "Ana", null]);
   await assert.rejects(challenge("22", "11"), (e: BackendError) => e.code === "busy" && e.discordIds.length === 2);
   end(id, { winner: 1, duels: [{ winner: 1 }] });
   await until(() => heard.length);
@@ -257,7 +271,7 @@ test("a challenge is not rated, and the bot hears how it ended", async () => {
   rooms.delete(second.id);
   await until(() => heard.length > 1);
   assert.deepEqual(heard[1], [second.id, { winner: null, score: [0, 0], reason: "stopped" }]);
-  assert.equal((await status(ana)).profile.rating, 1520);
+  assert.equal((await tcg(ana)).rating, 1520);
 });
 
 test("pages and health", async () => {
@@ -276,5 +290,5 @@ test("signing out and deleting the account", async () => {
   assert.equal((await api("GET", "/v1/me", ana)).status, 401);
   assert.equal(await service.backend.profile("11"), null);
   assert.equal((await api("GET", "/v1/history", bia)).body.matches[0].opponent, "Deleted player");
-  assert.equal((await api("GET", "/v1/me", await signIn("11", "Ana"))).body.rating, 1500);
+  assert.equal((await tcg(await signIn("11", "Ana"))).rating, 1500);
 });

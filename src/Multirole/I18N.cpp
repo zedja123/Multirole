@@ -11,6 +11,7 @@ Str GIT_REPO_UPDATE_COMPLETED = "Update completed!";
 Str GIT_REPO_WEBHOOK_TRIGGERED = "Webhook triggered.";
 Str GIT_REPO_WEBHOOK_NO_TOKEN = "Webhook payload does not have a token.";
 Str GIT_REPO_FINISHED_UPDATING = "Finished updating.";
+Str GIT_REPO_NEW_FILES = "{0}: {1} new or changed files.";
 Str GIT_REPO_UPDATE_EXCEPT = "Exception occurred while updating repo: {0}";
 Str GIT_REPO_CLONING_COMPLETED = "Cloning completed!";
 

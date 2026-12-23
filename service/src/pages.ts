@@ -1,4 +1,4 @@
-import type { Account } from "./accounts.ts";
+import type { LadderEntry } from "./bot-backend.ts";
 
 const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const e = (text: string | number) => String(text).replace(/[&<>"']/g, (c) => escapes[c]!);
@@ -33,24 +33,28 @@ function page(title: string, body: string): string {
 ${body}</main><footer class="soft"><a href="/">MASQPro</a> · <a href="/privacy">Your data</a></footer></body></html>`;
 }
 
-export const home = (downloadUrl: string, ladder: Account[]) =>
+export const home = (downloadUrl: string, ladders: { name: string; players: LadderEntry[] }[]) =>
   page(
     "MASQPro",
     `<p>Yu-Gi-Oh! duels online, with official and custom cards.</p>
 <p><a class="button" href="${e(downloadUrl)}">Download MASQPro</a></p>
 <p>Casual rooms need no account. For ranked matches and Discord challenges, open MASQPro and choose Sign in.</p>
-<h2>Ladder</h2>
-${
-  ladder.length
-    ? `<table><tr><th>Player</th><th class="n">Rating</th><th class="n">Won</th><th class="n">Lost</th></tr>
-${ladder
+${ladders
   .map(
-    (a, i) =>
-      `<tr><td>${i + 1}. ${e(a.name)}</td><td class="n">${Math.round(a.rating)}</td><td class="n">${a.wins}</td><td class="n">${a.losses}</td></tr>`,
+    ({ name, players }) => `<h2>${e(name)} ladder</h2>
+${
+  players.length
+    ? `<table><tr><th>Player</th><th class="n">Rating</th><th class="n">Won</th><th class="n">Lost</th></tr>
+${players
+  .map(
+    (a) =>
+      `<tr><td>${a.position}. ${e(a.name)}</td><td class="n">${a.rating}</td><td class="n">${a.wins}</td><td class="n">${a.losses}</td></tr>`,
   )
   .join("\n")}</table>`
     : `<p class="soft">Nobody is here yet. Players appear after 10 ranked matches.</p>`
 }`,
+  )
+  .join("\n")}`,
   );
 
 export const code = (text: string) =>
@@ -95,10 +99,10 @@ export const privacy = () =>
     `<p>An account keeps:</p>
 <ul><li>your Discord ID, to recognise you. Your e-mail address, servers and friends are never asked for.</li>
 <li>the name that you chose</li>
-<li>your rating, and any suspension</li>
+<li>your rating in each ranking, and any suspension</li>
 <li>your ranked matches and challenges, with the decks and the numbers of the replays</li>
 <li>when you last used each computer that is signed in</li></ul>
-<p>Your name, rating and record are public. Casual duels are not linked to an account.</p>
+<p>Your name, ratings and records are public. Casual duels are not linked to an account.</p>
 <h2>Deleting it</h2>
 <p>Choose Delete account in MASQPro. Your Discord ID and name are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks.</p>`,
   );

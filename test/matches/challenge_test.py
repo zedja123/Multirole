@@ -81,13 +81,14 @@ def main():
 			ids = [f"10000000000000{i}001", f"10000000000000{i}002"]
 			pairs.append((ids, [st.sign_in(x, f"{name} {j}") for j, x in enumerate(ids)]))
 		(ana, bia), keys = pairs[0]
+		before = [st.api("GET", "/v1/me", key=k)["rankings"] for k in keys]
 
 		m = Challenge((ana, bia), keys, format="tcg", best_of=3)
 		m.ready(OFFICIAL).rps().turn().started().lose(1).side(OFFICIAL).turn(1).started()
 		m.lose(0).side(OFFICIAL).turn(0).started().lose(0)
 		text = m.result_text()
 		assert text.startswith(f"<@{bia}> won against <@{ana}>, 2-1."), text
-		assert [st.api("GET", "/v1/me", key=k)["rating"] for k in keys] == [1500, 1500]
+		assert [st.api("GET", "/v1/me", key=k)["rankings"] for k in keys] == before
 		print("ok     best of 3 from /duel to the result, without a change of rating")
 
 		m = Challenge((ana, bia), keys, format="custom")

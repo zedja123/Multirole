@@ -86,6 +86,8 @@ The configuration file must be placed in the same working directory as Multirole
 
     * `webhookPort` and `webhookToken`: Port and token used by the webhook updating mechanism, it is enough doing `curl -X POST http://localhost:<PORT>/<TOKEN>` to trigger an update. NOTE: These fields are not optional, and each port must not be in use.
 
+    * `updateMinutes`: Optional. Also look for updates by itself, every that many minutes.
+
   * `banlistProvider`: `Service::BanlistProvider` settings, the service that provides banlists objects to each room:
 
     * `observedRepos`: Array of repositories' names where banlist files will be fetched from.

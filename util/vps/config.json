@@ -9,28 +9,32 @@
 			"remote": "https://github.com/zedja123/CardScripts",
 			"path": "./sync/scripts/",
 			"webhookPort": 34343,
-			"webhookToken": "update"
+			"webhookToken": "update",
+			"updateMinutes": 10
 		},
 		{
 			"name": "databases",
 			"remote": "https://github.com/zedja123/BabelCDBZedja",
 			"path": "./sync/databases/",
 			"webhookPort": 62672,
-			"webhookToken": "update"
+			"webhookToken": "update",
+			"updateMinutes": 10
 		},
 		{
 			"name": "banlists",
 			"remote": "https://github.com/zedja123/LFListsZedja",
 			"path": "./sync/banlists/",
 			"webhookPort": 49382,
-			"webhookToken": "update"
+			"webhookToken": "update",
+			"updateMinutes": 10
 		},
 		{
 			"name": "custom",
 			"remote": "https://github.com/zedja123/ZedjaCustomCards",
 			"path": "./sync/custom/",
 			"webhookPort": 40717,
-			"webhookToken": "update"
+			"webhookToken": "update",
+			"updateMinutes": 10
 		},
 		{
 			"name": "bin",

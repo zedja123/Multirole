@@ -1,8 +1,10 @@
 #ifndef GITREPO_HPP
 #define GITREPO_HPP
+#include <chrono>
 #include <string>
 #include <vector>
 
+#include <boost/asio/steady_timer.hpp>
 #include <boost/json/fwd.hpp>
 
 #include "IGitRepoObserver.hpp"
@@ -37,9 +39,14 @@ private:
 	std::unique_ptr<Credentials> credPtr;
 	git_repository* repo;
 	std::vector<IGitRepoObserver*> observers;
+	const std::chrono::minutes updateInterval; // 0: only the webhook updates
+	boost::asio::steady_timer updateTimer;
 
 	// Endpoint::Webhook override
 	void Callback(std::string_view payload) override;
+
+	bool Update();
+	void WaitForUpdate();
 
 	bool CheckIfRepoExists() const;
 	void Clone();
