@@ -13,6 +13,9 @@
 #define LOCATION_FZONE   0x100
 #define LOCATION_PZONE   0x200
 #define LOCATION_ALL     0x3FF
+// MASQPro Domain: only valid as OCG_NewCardInfo.loc, loads a player's Deck
+// Master into the Deck Master Zone (see MASQPro's ocgcore/ocgapi_constants.h).
+#define LOCATION_DECK_MASTER 0x40000000
 
 #define MSG_RETRY                1
 #define MSG_HINT                 2
@@ -124,6 +127,10 @@
 #define MSG_XYZSUMMONED          209
 #define MSG_LINKSUMMONED         210
 #define MSG_PENDULUMSUMMONED     211
+// Domain with 3-4 players: [player][count][seat]... (answered with an index),
+// and [seat][reason] once a player who lost is out of the duel.
+#define MSG_SELECT_OPPONENT      212
+#define MSG_ELIMINATED           213
 
 #define POS_FACEUP_ATTACK    0x1
 #define POS_FACEDOWN_ATTACK  0x2

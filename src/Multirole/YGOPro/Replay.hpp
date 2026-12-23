@@ -21,6 +21,7 @@ public:
 		std::string name;
 		CodeVector main;
 		CodeVector extra;
+		CodeVector master; // Domain Deck Master (MASQPro), 0 or 1 codes.
 	};
 
 	Replay(
@@ -36,6 +37,9 @@ public:
 	void RecordMsg(const std::vector<uint8_t>& msg) noexcept;
 	void RecordResponse(const std::vector<uint8_t>& response) noexcept;
 
+	// Domain with 3-4 players: someone surrendered or left at this point.
+	void RecordPlayerLeft(uint8_t seat, uint8_t reason) noexcept;
+
 	void PopBackResponse() noexcept;
 
 	void Serialize() noexcept;
@@ -46,11 +50,20 @@ private:
 	const uint32_t startingDrawCount;
 	const uint32_t drawCountPerTurn;
 	const uint64_t duelFlags;
+	const bool domain; // Domain format (MASQPro): decks carry the Deck Master.
+	// Domain with 3-4 players: the first team has everyone in turn order.
+	const bool multiplayer;
 	const CodeVector extraCards;
+
+	struct Entry
+	{
+		std::vector<uint8_t> data; // Response, or seat and reason.
+		bool playerLeft;
+	};
 
 	std::array<std::map<uint8_t, Duelist>, 2U> duelists;
 	std::list<std::vector<uint8_t>> messages;
-	std::list<std::vector<uint8_t>> responses;
+	std::list<Entry> responses;
 
 	std::vector<uint8_t> bytes;
 };

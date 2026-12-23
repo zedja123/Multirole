@@ -20,6 +20,26 @@ enum AllowedCards
 	ALLOWED_CARDS_PRERELEASE_CUSTOM,
 };
 
+// Domain and Genesys (MASQPro) are played with official cards only: returns
+// the same setting without custom or other unofficial cards.
+constexpr uint8_t OfficialCardsOnly(uint8_t allowed) noexcept
+{
+	switch(allowed)
+	{
+	case ALLOWED_CARDS_OCG_ONLY:
+	case ALLOWED_CARDS_OCG_CUSTOM:
+		return ALLOWED_CARDS_OCG_ONLY;
+	case ALLOWED_CARDS_TCG_ONLY:
+	case ALLOWED_CARDS_TCG_CUSTOM:
+		return ALLOWED_CARDS_TCG_ONLY;
+	case ALLOWED_CARDS_OCG_TCG:
+	case ALLOWED_CARDS_OCG_TCG_CUSTOM:
+		return ALLOWED_CARDS_OCG_TCG;
+	default:
+		return ALLOWED_CARDS_WITH_PRERELEASE;
+	}
+}
+
 enum ExtraRule
 {
 	EXTRA_RULE_SEALED_DUEL         = 0x1,
@@ -76,6 +96,16 @@ struct HostInfo
 	int32_t forb; // Forbidden types
 	uint16_t extraRules; // Double deck, Speed duel, etc
 	DeckLimits limits;
+
+	// Domain with 3-4 players (MASQPro): every player for themselves. t0Count
+	// is the number of players, t1Count is 0, and the position of a player in
+	// the room goes from 0 to 3.
+	static constexpr uint64_t DUEL_MULTIPLAYER = 0x4000000000U;
+
+	constexpr bool IsMultiplayer() const noexcept
+	{
+		return (OrDuelFlags(duelFlagsHigh, duelFlagsLow) & DUEL_MULTIPLAYER) != 0U;
+	}
 
 	static constexpr uint64_t OrDuelFlags(uint32_t high, uint32_t low) noexcept
 	{

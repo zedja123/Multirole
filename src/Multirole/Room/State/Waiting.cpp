@@ -91,7 +91,10 @@ StateOpt Context::operator()(State::Waiting& s, const Event::ToDuelist& e) noexc
 	{
 		duelists.erase(p);
 		auto nextPos = p;
-		nextPos.second++;
+		if(hostInfo.IsMultiplayer())
+			nextPos.first++;
+		else
+			nextPos.second++;
 		if(TryEmplaceDuelist(e.client, nextPos) && e.client.Position() != p)
 		{
 			e.client.SetReady(false);
@@ -146,8 +149,15 @@ StateOpt Context::operator()(State::Waiting& s, const Event::TryKick& e) noexcep
 	if(s.host != &e.client)
 		return std::nullopt;
 	Client::PosType p;
-	p.first = static_cast<uint8_t>(e.pos >= hostInfo.t0Count);
-	p.second = p.first != 0U ? e.pos - hostInfo.t0Count : e.pos;
+	if(hostInfo.IsMultiplayer())
+	{
+		p = {e.pos, uint8_t(0U)};
+	}
+	else
+	{
+		p.first = static_cast<uint8_t>(e.pos >= hostInfo.t0Count);
+		p.second = p.first != 0U ? e.pos - hostInfo.t0Count : e.pos;
+	}
 	if(duelists.count(p) == 0U || duelists[p] == s.host)
 		return std::nullopt;
 	Client* kicked = duelists[p];
@@ -228,6 +238,8 @@ StateOpt Context::operator()(State::Waiting& s, const Event::TryStart& e) noexce
 		return std::nullopt;
 	isStarted = true;
 	SendToAll(MakeDuelStart());
+	if(hostInfo.IsMultiplayer())
+		return StartMultiplayerDuel();
 	return State::RockPaperScissor{};
 }
 
@@ -235,7 +247,7 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::UpdateDeck
 {
 	if(e.client.Position() == Client::POSITION_SPECTATOR)
 		return std::nullopt;
-	e.client.SetOriginalDeck(LoadDeck(e.main, e.side));
+	e.client.SetOriginalDeck(LoadDeck(e.main, e.side, e.master));
 	// The deck is only checked when getting ready, so a ready duelist that
 	// changes their deck has to get ready (and be checked) again.
 	if(e.client.Ready())
@@ -250,6 +262,20 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::UpdateDeck
 
 bool Context::TryEmplaceDuelist(Client& client, Client::PosType hint) noexcept
 {
+	if(hostInfo.IsMultiplayer())
+	{
+		// One player per position; start looking from the hinted one.
+		const auto count = static_cast<uint8_t>(hostInfo.t0Count);
+		for(uint8_t i = 0U; i < count; i++)
+		{
+			const Client::PosType p = {(hint.first + i) % count, uint8_t(0U)};
+			if(!duelists.emplace(p, &client).second)
+				continue;
+			client.SetPosition(p);
+			return true;
+		}
+		return false;
+	}
 	auto EmplaceLoop = [&](Client::PosType p, uint8_t max) -> bool
 	{
 		for(; p.second < max; p.second++)

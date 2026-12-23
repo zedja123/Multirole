@@ -62,6 +62,20 @@ DLWrapper::DLWrapper(std::string_view absFilePath)
 		DLOpen::UnloadObject(handle);
 		throw;
 	}
+	try
+	{
+#define OCGFUNC(ret, name, args) \
+		void* name##VoidPtr = DLOpen::LoadFunction(handle, #name); \
+		(name) = reinterpret_cast<decltype(name)>(name##VoidPtr);
+#include "../../ocgapi_funcs_multiplayer.inl"
+#undef OCGFUNC
+	}
+	catch(std::runtime_error& e)
+	{
+		// This core only has duels with 2 players.
+		OCG_CreateMultiplayerDuel = nullptr;
+		OCG_DuelRemovePlayer = nullptr;
+	}
 }
 
 DLWrapper::~DLWrapper()
@@ -97,7 +111,16 @@ IWrapper::Duel DLWrapper::CreateDuel(const DuelOptions& opts)
 		&opts.dataSupplier,
 		0
 	};
-	if(OCG_CreateDuel(&duel, &options) != OCG_DUEL_CREATION_SUCCESS)
+	const auto status = [&]() -> int
+	{
+		if(opts.players <= 2U)
+			return OCG_CreateDuel(&duel, &options);
+		if(OCG_CreateMultiplayerDuel == nullptr)
+			return OCG_DUEL_CREATION_NOT_CREATED;
+		const OCG_MultiplayerOptions extra{opts.players, opts.team1, opts.team1};
+		return OCG_CreateMultiplayerDuel(&duel, &options, &extra);
+	}();
+	if(status != OCG_DUEL_CREATION_SUCCESS)
 	{
 		ssdList.erase(ssdIter);
 		throw Core::Exception(I18N::DLWRAPPER_EXCEPT_CREATE_DUEL);
@@ -142,6 +165,12 @@ IWrapper::Buffer DLWrapper::GetMessages(Duel duel)
 void DLWrapper::SetResponse(Duel duel, const Buffer& buffer)
 {
 	OCG_DuelSetResponse(duel, buffer.data(), buffer.size());
+}
+
+void DLWrapper::RemovePlayer(Duel duel, uint8_t team, uint8_t reason)
+{
+	if(OCG_DuelRemovePlayer != nullptr)
+		OCG_DuelRemovePlayer(duel, team, reason);
 }
 
 int DLWrapper::LoadScript(Duel duel, std::string_view name, std::string_view str)

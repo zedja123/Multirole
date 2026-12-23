@@ -56,10 +56,15 @@ STOCMsg STOCMsgFactory::MakeChat(ChatMsgType type, std::string_view str)
 
 STOCMsg STOCMsgFactory::MakePlayerEnter(const Room::Client& c) const
 {
-	const auto& str16 = UTF8ToUTF16(c.Name());
+	return MakePlayerEnter(c.Position(), c.Name());
+}
+
+STOCMsg STOCMsgFactory::MakePlayerEnter(Room::Client::PosType pos, std::string_view name) const
+{
+	const auto& str16 = UTF8ToUTF16(name);
 	STOCMsg::PlayerEnter proto{};
 	std::memcpy(&proto.name, str16.data(), UTF16ByteCount(str16));
-	proto.pos = EncodePosition(c.Position());
+	proto.pos = EncodePosition(pos);
 	return {proto};
 }
 

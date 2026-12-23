@@ -37,6 +37,7 @@ public:
 	DuelStatus Process(Duel duel) override;
 	Buffer GetMessages(Duel duel) override;
 	void SetResponse(Duel duel, const Buffer& buffer) override;
+	void RemovePlayer(Duel duel, uint8_t team, uint8_t reason) override;
 	int LoadScript(Duel duel, std::string_view name, std::string_view str) override;
 
 	std::size_t QueryCount(Duel duel, uint8_t team, uint32_t loc) override;

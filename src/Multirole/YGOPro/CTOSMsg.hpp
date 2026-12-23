@@ -140,10 +140,31 @@ public:
 	X(TurnChoice)
 	X(PlayerInfo)
 	X(CreateGame)
-	X(JoinGame)
 	X(TryKick)
 	X(Rematch)
 #undef X
+
+	std::optional<JoinGame> GetJoinGame() const noexcept
+	{
+		std::optional<JoinGame> p;
+		if(GetLength() != sizeof(JoinGame) && !KnowsMultiplayer())
+			return p;
+		p.emplace();
+		std::memcpy(&p.value(), Body(), sizeof(JoinGame));
+		return p;
+	}
+
+	// Rooms for 3-4 players (MASQPro): the client that knows them adds
+	// [u32 "SEAT"] after JoinGame. Any other client would misread the duel.
+	bool KnowsMultiplayer() const noexcept
+	{
+		constexpr uint32_t MULTIPLAYER_TRAILER_MAGIC = 0x54414553U;
+		uint32_t magic{};
+		if(GetLength() != sizeof(JoinGame) + sizeof(magic))
+			return false;
+		std::memcpy(&magic, Body() + sizeof(JoinGame), sizeof(magic));
+		return magic == MULTIPLAYER_TRAILER_MAGIC;
+	}
 
 	constexpr const uint8_t* Body() const noexcept
 	{

@@ -70,8 +70,15 @@ typedef struct OCG_DuelOptions {
 	uint8_t enableUnsafeLibraries;
 }OCG_DuelOptions;
 
+/* MASQPro: Domain with 3-4 players. */
+typedef struct OCG_MultiplayerOptions {
+	uint32_t players; /* 2 to 4 */
+	OCG_Player team3;
+	OCG_Player team4;
+}OCG_MultiplayerOptions;
+
 typedef struct OCG_NewCardInfo {
-	uint8_t team; /* either 0 or 1 */
+	uint8_t team; /* 0 or 1; players 3 and 4 are 6 and 7 */
 	uint8_t duelist; /* index of original owner */
 	uint32_t code;
 	uint8_t con;

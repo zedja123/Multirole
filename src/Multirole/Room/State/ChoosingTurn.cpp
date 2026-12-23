@@ -1,6 +1,5 @@
 #include "../Context.hpp"
 
-#include "../../Service/CoreProvider.hpp"
 #include "../../YGOPro/Constants.hpp"
 
 namespace Ignis::Multirole::Room
@@ -33,22 +32,7 @@ StateOpt Context::operator()(State::ChoosingTurn& s, const Event::ChooseTurn& e)
 		}
 		return {uint8_t(0U), uint8_t(0U)};
 	};
-	return State::Dueling
-	{
-		svc.coreProvider.GetCore(),
-		nullptr,
-		0U,
-		0U,
-		nullptr,
-		DecidePlayerOrder(),
-		{uint8_t(0U), uint8_t(0U)},
-		{},
-		{},
-		nullptr,
-		std::nullopt,
-		{},
-		{}
-	};
+	return MakeDueling(DecidePlayerOrder());
 }
 
 StateOpt Context::operator()(State::ChoosingTurn& /*unused*/, const Event::ConnectionLost& e) noexcept

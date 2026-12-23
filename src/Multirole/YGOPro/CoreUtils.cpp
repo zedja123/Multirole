@@ -25,28 +25,28 @@ constexpr LocInfo Read(const uint8_t*& ptr) noexcept
 
 /*** Query utility functions ***/
 
-inline void AddRefreshAllDecks(std::vector<QueryRequest>& qreqs) noexcept
+inline void AddRefreshAllDecks(std::vector<QueryRequest>& qreqs, const Seats& seats) noexcept
 {
-	qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_DECK, 0x1181FFF});
-	qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_DECK, 0x1181FFF});
+	for(const auto seat : seats)
+		qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_DECK, 0x1181FFF});
 }
 
-inline void AddRefreshAllHands(std::vector<QueryRequest>& qreqs) noexcept
+inline void AddRefreshAllHands(std::vector<QueryRequest>& qreqs, const Seats& seats) noexcept
 {
-	qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_HAND, 0x3781FFF});
-	qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_HAND, 0x3781FFF});
+	for(const auto seat : seats)
+		qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_HAND, 0x3781FFF});
 }
 
-inline void AddRefreshAllMZones(std::vector<QueryRequest>& qreqs) noexcept
+inline void AddRefreshAllMZones(std::vector<QueryRequest>& qreqs, const Seats& seats) noexcept
 {
-	qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_MZONE, 0x3981FFF});
-	qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_MZONE, 0x3981FFF});
+	for(const auto seat : seats)
+		qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_MZONE, 0x3981FFF});
 }
 
-inline void AddRefreshAllSZones(std::vector<QueryRequest>& qreqs) noexcept
+inline void AddRefreshAllSZones(std::vector<QueryRequest>& qreqs, const Seats& seats) noexcept
 {
-	qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_SZONE, 0x3F81FFF});
-	qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_SZONE, 0x3F81FFF});
+	for(const auto seat : seats)
+		qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_SZONE, 0x3F81FFF});
 }
 
 inline QueryOpt DeserializeOneQuery(const uint8_t*& ptr) noexcept
@@ -172,6 +172,7 @@ bool DoesMessageRequireAnswer(uint8_t msgType) noexcept
 	case MSG_ANNOUNCE_CARD:
 	case MSG_ANNOUNCE_NUMBER:
 	case MSG_ANNOUNCE_CARD_FILTER:
+	case MSG_SELECT_OPPONENT:
 	{
 		return true;
 	}
@@ -211,6 +212,7 @@ MsgDistType GetMessageDistributionType(const Msg& msg) noexcept
 	case MSG_ANNOUNCE_CARD:
 	case MSG_ANNOUNCE_NUMBER:
 	case MSG_ANNOUNCE_CARD_FILTER:
+	case MSG_SELECT_OPPONENT:
 	case MSG_MISSED_EFFECT:
 	{
 		return MsgDistType::MSG_DIST_TYPE_SPECIFIC_TEAM_DUELIST;
@@ -231,7 +233,9 @@ MsgDistType GetMessageDistributionType(const Msg& msg) noexcept
 		{
 			return MsgDistType::MSG_DIST_TYPE_EVERYONE_EXCEPT_TEAM_DUELIST;
 		}
-		default: /*case 10U: case 201U: case 202U: case 203U:*/
+		// NOTE: Includes the MASQPro Domain hints 204 (HINT_DMZ) and 205
+		// (HINT_DMZ_REMOVE), which every duelist and spectator needs.
+		default: /*case 10U: case 201U: case 202U: case 203U: case 204U: case 205U:*/
 		{
 			return MsgDistType::MSG_DIST_TYPE_EVERYONE;
 		}
@@ -448,7 +452,25 @@ Msg MakeStartMsg(const MsgStartCreateInfo& info) noexcept
 	return msg;
 }
 
-std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg) noexcept
+Msg MakeMultiplayerStartMsg(const std::vector<SeatStartInfo>& seats) noexcept
+{
+	Msg msg(3U + seats.size() * 10U);
+	auto* ptr = msg.data();
+	Write<uint8_t>(ptr, MSG_START);
+	Write<uint8_t>(ptr, 0U);
+	Write(ptr, static_cast<uint8_t>(seats.size()));
+	for(const auto& s : seats)
+	{
+		Write<uint8_t>(ptr, s.seat);
+		Write<uint8_t>(ptr, s.pos);
+		Write<uint32_t>(ptr, s.lp);
+		Write(ptr, static_cast<uint16_t>(s.deckSz));
+		Write(ptr, static_cast<uint16_t>(s.extraSz));
+	}
+	return msg;
+}
+
+std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg, const Seats& seats) noexcept
 {
 	std::vector<QueryRequest> qreqs;
 	switch(GetMessageType(msg))
@@ -456,16 +478,16 @@ std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg) noexcept
 	case MSG_SELECT_BATTLECMD:
 	case MSG_SELECT_IDLECMD:
 	{
-		AddRefreshAllHands(qreqs);
-		AddRefreshAllMZones(qreqs);
-		AddRefreshAllSZones(qreqs);
+		AddRefreshAllHands(qreqs, seats);
+		AddRefreshAllMZones(qreqs, seats);
+		AddRefreshAllSZones(qreqs, seats);
 		break;
 	}
 	case MSG_SELECT_CHAIN:
 	case MSG_NEW_TURN:
 	{
-		AddRefreshAllMZones(qreqs);
-		AddRefreshAllSZones(qreqs);
+		AddRefreshAllMZones(qreqs, seats);
+		AddRefreshAllSZones(qreqs, seats);
 		break;
 	}
 	case MSG_FLIPSUMMONING:
@@ -481,7 +503,7 @@ std::vector<QueryRequest> GetPreDistQueryRequests(const Msg& msg) noexcept
 	return qreqs;
 }
 
-std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg) noexcept
+std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg, const Seats& seats) noexcept
 {
 	const auto* ptr = msg.data();
 	ptr++; // type ignored
@@ -509,20 +531,20 @@ std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg) noexcept
 	}
 	case MSG_REVERSE_DECK:
 	{
-		AddRefreshAllDecks(qreqs);
+		AddRefreshAllDecks(qreqs, seats);
 		break;
 	}
 	case MSG_SHUFFLE_SET_CARD:
 	{
 		auto loc = Read<uint8_t>(ptr);
-		qreqs.emplace_back(QueryLocationRequest{0U, loc, 0x3181FFF});
-		qreqs.emplace_back(QueryLocationRequest{1U, loc, 0x3181FFF});
+		for(const auto seat : seats)
+			qreqs.emplace_back(QueryLocationRequest{seat, loc, 0x3181FFF});
 		break;
 	}
 	case MSG_DAMAGE_STEP_START:
 	case MSG_DAMAGE_STEP_END:
 	{
-		AddRefreshAllMZones(qreqs);
+		AddRefreshAllMZones(qreqs, seats);
 		break;
 	}
 	case MSG_SUMMONED:
@@ -535,24 +557,24 @@ std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg) noexcept
 	case MSG_PENDULUMSUMMONED:
 	case MSG_FLIPSUMMONED:
 	{
-		AddRefreshAllMZones(qreqs);
-		AddRefreshAllSZones(qreqs);
+		AddRefreshAllMZones(qreqs, seats);
+		AddRefreshAllSZones(qreqs, seats);
 		break;
 	}
 	case MSG_NEW_PHASE:
 	case MSG_CHAINED:
 	{
-		AddRefreshAllMZones(qreqs);
-		AddRefreshAllSZones(qreqs);
-		AddRefreshAllHands(qreqs);
+		AddRefreshAllMZones(qreqs, seats);
+		AddRefreshAllSZones(qreqs, seats);
+		AddRefreshAllHands(qreqs, seats);
 		break;
 	}
 	case MSG_CHAIN_END:
 	{
-		AddRefreshAllDecks(qreqs);
-		AddRefreshAllMZones(qreqs);
-		AddRefreshAllSZones(qreqs);
-		AddRefreshAllHands(qreqs);
+		AddRefreshAllDecks(qreqs, seats);
+		AddRefreshAllMZones(qreqs, seats);
+		AddRefreshAllSZones(qreqs, seats);
+		AddRefreshAllHands(qreqs, seats);
 		break;
 	}
 	case MSG_MOVE:
@@ -600,16 +622,16 @@ std::vector<QueryRequest> GetPostDistQueryRequests(const Msg& msg) noexcept
 		qreqs.emplace_back(QueryLocationRequest{player, LOCATION_DECK, 0x1181FFF});
 		qreqs.emplace_back(QueryLocationRequest{player, LOCATION_EXTRA, 0x381FFF});
 		qreqs.emplace_back(QueryLocationRequest{player, LOCATION_HAND, 0x3781FFF});
-		qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_MZONE, 0x3181FFF});
-		qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_MZONE, 0x3181FFF});
-		qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_SZONE, 0x3781FFF});
-		qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_SZONE, 0x3781FFF});
+		for(const auto seat : seats)
+			qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_MZONE, 0x3181FFF});
+		for(const auto seat : seats)
+			qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_SZONE, 0x3781FFF});
 		break;
 	}
 	case MSG_RELOAD_FIELD:
 	{
-		qreqs.emplace_back(QueryLocationRequest{0U, LOCATION_EXTRA, 0x381FFF});
-		qreqs.emplace_back(QueryLocationRequest{1U, LOCATION_EXTRA, 0x381FFF});
+		for(const auto seat : seats)
+			qreqs.emplace_back(QueryLocationRequest{seat, LOCATION_EXTRA, 0x381FFF});
 		break;
 	}
 	}

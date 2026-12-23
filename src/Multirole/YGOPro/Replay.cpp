@@ -40,6 +40,8 @@ enum ReplayFlags
 	REPLAY_DIRECT_SEED     = 0x80,
 	REPLAY_64BIT_DUELFLAG  = 0x100,
 	REPLAY_EXTENDED_HEADER = 0x200,
+	REPLAY_DOMAIN          = 0x400, // MASQPro: YRP decks carry the Deck Master.
+	REPLAY_MULTIPLAYER     = 0x800, // MASQPro: 3-4 players, header version 2.
 };
 
 struct ReplayHeader
@@ -56,9 +58,14 @@ struct ReplayHeader
 constexpr uint32_t HEADER_FLAGS = REPLAY_LUA64 | REPLAY_64BIT_DUELFLAG |
                                   REPLAY_NEWREPLAY | REPLAY_EXTENDED_HEADER;
 
+// MASQPro Domain format duel flag (see MASQPro's ocgcore/ocgapi_constants.h).
+constexpr uint64_t DUEL_DOMAIN = 0x2000000000U;
+
 struct ExtendedReplayHeader
 {
 	static constexpr uint64_t CURRENT_VERSION = 1U;
+	// Clients that do not know the format refuse to open it.
+	static constexpr uint64_t MULTIPLAYER_VERSION = 2U;
 
 	ReplayHeader base;
 	uint64_t version; // Version of this extended header.
@@ -92,12 +99,21 @@ struct ExtendedReplayHeader
 // 	cards [uint32_t * deckCount]
 // 	extraCount [uint32_t]
 // 	cards [uint32_t * extraCount]
+// 	Only with REPLAY_DOMAIN (MASQPro Domain format):
+// 	masterCount [uint32_t] (0 or 1)
+// 	cards [uint32_t * masterCount]
 // Extra cards:
 // 	count [uint32_t]
 // 	cards [uint32_t * count]
 // Core responses (repeat for number of responses):
 // 	length [uint8_t]
 // 	data [uint8_t * length]
+//
+// With REPLAY_MULTIPLAYER (3-4 players, see MASQPro's gframe/replay.h) team 0
+// has every player in turn order, team 1 is empty, and instead of the
+// responses above there is one of these for each entry:
+// 	1 [uint8_t], length [uint16_t], data [uint8_t * length]
+// 	2 [uint8_t], seat [uint8_t], reason [uint8_t]: surrendered or left
 
 Replay::Replay(
 	uint32_t unixTimestamp,
@@ -111,6 +127,8 @@ Replay::Replay(
 	startingDrawCount(info.startingDrawCount),
 	drawCountPerTurn(info.drawCountPerTurn),
 	duelFlags(HostInfo::OrDuelFlags(info.duelFlagsHigh, info.duelFlagsLow)),
+	domain((duelFlags & DUEL_DOMAIN) != 0U),
+	multiplayer(info.IsMultiplayer()),
 	extraCards(extraCards)
 {}
 
@@ -161,6 +179,7 @@ void Replay::RecordMsg(const std::vector<uint8_t>& msg) noexcept
 		case MSG_SELECT_CARD:
 		case MSG_SELECT_TRIBUTE:
 		case MSG_SELECT_UNSELECT_CARD:
+		case MSG_SELECT_OPPONENT:
 			return;
 	}
 	messages.emplace_back(msg);
@@ -168,7 +187,12 @@ void Replay::RecordMsg(const std::vector<uint8_t>& msg) noexcept
 
 void Replay::RecordResponse(const std::vector<uint8_t>& response) noexcept
 {
-	responses.emplace_back(response);
+	responses.push_back({response, false});
+}
+
+void Replay::RecordPlayerLeft(uint8_t seat, uint8_t reason) noexcept
+{
+	responses.push_back({{seat, reason}, true});
 }
 
 void Replay::PopBackResponse() noexcept
@@ -178,6 +202,9 @@ void Replay::PopBackResponse() noexcept
 
 void Replay::Serialize() noexcept
 {
+	const uint64_t headerVersion = multiplayer ?
+		ExtendedReplayHeader::MULTIPLAYER_VERSION :
+		ExtendedReplayHeader::CURRENT_VERSION;
 	auto YRPXPastHeaderSize = [&]() -> std::size_t
 	{
 		std::size_t size =
@@ -211,13 +238,15 @@ void Replay::Serialize() noexcept
 					8U;   // deckCount<4> + extraCount<4>
 				size += d.second.main.size() * 4U;
 				size += d.second.extra.size() * 4U;
+				if(domain)
+					size += 4U + d.second.master.size() * 4U; // masterCount<4>
 			}
 		}
 		// Size occupied by extra cards.
 		size += 4U + extraCards.size() * 4U;
 		// Size occupied by all player responses
 		for(const auto& r : responses)
-			size += r.size() + 1U; // length
+			size += r.data.size() + ((multiplayer && !r.playerLeft) ? 3U : 1U);
 		return size;
 	};
 	// Write duelists count and their names.
@@ -255,13 +284,14 @@ void Replay::Serialize() noexcept
 			{
 				REPLAY_YRP1,
 				ENCODED_SERVER_VERSION,
-				HEADER_FLAGS,
+				HEADER_FLAGS | (domain ? REPLAY_DOMAIN : 0U) |
+					(multiplayer ? REPLAY_MULTIPLAYER : 0U),
 				0U, // NOTE: Zero'd by extended header. Used to be 32bit seed.
 				static_cast<uint32_t>(YRPPastHeaderSize()),
 				0U,
 				{}
 			},
-			ExtendedReplayHeader::CURRENT_VERSION,
+			headerVersion,
 			{seed[0U], seed[1U], seed[2U], seed[3U]}
 		});
 		// Duelists count and their names.
@@ -278,6 +308,8 @@ void Replay::Serialize() noexcept
 			{
 				WriteCodeVector(d.second.main);
 				WriteCodeVector(d.second.extra);
+				if(domain)
+					WriteCodeVector(d.second.master);
 			}
 		}
 		// Extra Cards.
@@ -285,9 +317,14 @@ void Replay::Serialize() noexcept
 		// Core responses.
 		for(const auto& r : responses)
 		{
-			Write(ptr, static_cast<uint8_t>(r.size()));
-			std::memcpy(ptr, r.data(), r.size());
-			ptr += r.size();
+			if(multiplayer)
+				Write<uint8_t>(ptr, r.playerLeft ? 2U : 1U);
+			if(!multiplayer)
+				Write(ptr, static_cast<uint8_t>(r.data.size()));
+			else if(!r.playerLeft)
+				Write(ptr, static_cast<uint16_t>(r.data.size()));
+			std::memcpy(ptr, r.data.data(), r.data.size());
+			ptr += r.data.size();
 		}
 		// Number of bytes written shall equal vec.size().
 		assert(static_cast<std::size_t>(ptr - vec.data()) == vec.size());
@@ -319,13 +356,13 @@ void Replay::Serialize() noexcept
 		{
 			REPLAY_YRPX,
 			ENCODED_SERVER_VERSION,
-			HEADER_FLAGS,
+			HEADER_FLAGS | (multiplayer ? REPLAY_MULTIPLAYER : 0U),
 			unixTimestamp,
 			static_cast<uint32_t>(pthData.size()),
 			0U,
 			{}
 		},
-		ExtendedReplayHeader::CURRENT_VERSION,
+		headerVersion,
 		{}
 	};
 	auto& header = extHeader.base;
