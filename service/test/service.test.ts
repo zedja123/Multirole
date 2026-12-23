@@ -122,7 +122,7 @@ async function signIn(discordId: string, name?: string): Promise<string> {
   assert.equal(done.status, 200);
   return done.body.token;
 }
-const enter = (key: string, ranking = "tcg", cards = "") => api("POST", "/v1/queue", key, { version: "1.0.15", cards, ranking });
+const enter = (key: string, rankings: unknown = ["tcg"], cards = "") => api("POST", "/v1/queue", key, { version: "1.0.15", cards, rankings });
 const nothing = { rating: 1500, wins: 0, losses: 0, draws: 0, ladderPosition: null };
 const tcg = async (key: string) => (await api("GET", "/v1/me", key)).body.rankings[0];
 const status = async (key: string) => (await api("GET", "/v1/status", key)).body;
@@ -182,8 +182,9 @@ test("names are unique and safe to show", async () => {
 });
 
 test("clients that are too old are refused", async () => {
-  assert.equal((await api("POST", "/v1/queue", ana, { version: "1.0.9", cards: "", ranking: "tcg" })).body.error, "old_version");
-  assert.equal((await enter(ana, "chess")).body.error, "no_such_ranking");
+  assert.equal((await api("POST", "/v1/queue", ana, { version: "1.0.9", cards: "", rankings: ["tcg"] })).body.error, "old_version");
+  assert.equal((await enter(ana, ["tcg", "chess"])).body.error, "no_such_ranking");
+  for (const wrong of [[], "tcg", null, Array(9).fill("tcg")]) assert.equal((await enter(ana, wrong)).status, 400);
   assert.equal((await api("GET", "/v1/ladder?ranking=ocg")).status, 200);
   assert.equal((await api("GET", "/v1/ladder")).status, 400);
 });

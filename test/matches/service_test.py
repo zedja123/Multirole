@@ -88,7 +88,7 @@ class Ranked(mt.Match):
 	"""A match that the service asked for, played with the messages that it gives to the clients."""
 	def __init__(self, keys):
 		for k in keys:
-			api("POST", "/v1/queue", dict(version="1.0.15", cards="", ranking="custom"), k)
+			api("POST", "/v1/queue", dict(version="1.0.15", cards="", rankings=["custom"]), k)
 		m = [until(lambda: api("GET", "/v1/status", key=k)["match"]) for k in keys]
 		assert m[0]["id"] == m[1]["id"] and m[0]["port"] == mt.ROOMS, m
 		self.id, self.room, self.tickets, self.p = m[0]["id"], m[0]["room"], [x["ticket"] for x in m], [None, None]
