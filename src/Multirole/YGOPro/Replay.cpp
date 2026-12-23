@@ -367,10 +367,13 @@ void Replay::Serialize() noexcept
 	};
 	auto& header = extHeader.base;
 	// Compress past-the-header data.
-	std::vector<uint8_t> compData(pthData.size() * 2U);
+	std::vector<uint8_t> compData(pthData.size() + pthData.size() / 3U + 128U); // NOLINT: Worst case of LZMA.
 	CLzmaEncProps props;
 	LzmaEncProps_Init(&props);
 	props.numThreads = 1; // NOLINT: No multithreading.
+	// The default level takes up to 190 MB for each replay, and many duels can end at the same time.
+	props.level = 3; // NOLINT: Less than 10 MB, and faster.
+	props.reduceSize = pthData.size();
 	SizeT destLen = compData.size();
 	SizeT outPropSize = LZMA_PROPS_SIZE;
 	LzmaEncode

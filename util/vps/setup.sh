@@ -7,6 +7,8 @@
 #
 #   bash setup.sh          Prepares everything. Safe to run again.
 #   bash setup.sh check    Shows what runs on the machine, changes nothing.
+#   bash setup.sh web      Lets that user open ports 80 and 443, for the sign-in
+#                          page. "masqpro web" does the rest.
 #   bash setup.sh remove   Removes everything that this script added, including
 #                          the servers, replays and backups of the user below.
 #
@@ -27,6 +29,7 @@ readonly SELF=/usr/local/sbin/masqpro-setup
 readonly STATE=/var/lib/masqpro-setup
 readonly MODULES=/etc/modules-load.d/masqpro.conf
 readonly SERVICE=masqpro-claude.service
+readonly WEB_PORTS=/etc/sysctl.d/60-masqpro-web.conf
 
 # Rooms and room list: live server, then test server.
 readonly PORTS=(7911 7922 7921 7932)
@@ -164,14 +167,15 @@ install_claude() {
 	as_user systemctl --user daemon-reload
 }
 
+# open_ports <port>...
 open_ports() {
 	if ! ufw_active; then
 		say "The ufw firewall is off: no rule is needed here"
 		return 0
 	fi
-	say "Opening the ports of the game: ${PORTS[*]}"
+	say "Opening the ports: $*"
 	local port
-	for port in "${PORTS[@]}"; do
+	for port in "$@"; do
 		if ! grep -qx "$port" "$STATE/ports" 2>/dev/null && ! ufw show added | grep -E "^ufw allow $port(/tcp)?( |$)" >/dev/null; then
 			ufw allow "$port/tcp" comment 'MASQPro'
 			echo "$port" >>"$STATE/ports"
@@ -205,9 +209,25 @@ setup() {
 	install_packages
 	create_user
 	install_docker
-	open_ports
+	open_ports "${PORTS[@]}"
 	install_claude
 	connect
+}
+
+# Lets the user open the ports of a website, for the sign-in page. "masqpro web" does the rest.
+web() {
+	id "$SRV_USER" &>/dev/null || die "run the setup first: sudo masqpro-setup"
+	local port
+	for port in 80 443; do
+		if ss -Hltn "sport = :$port" | grep . >/dev/null && ! [[ -f $WEB_PORTS ]]; then
+			die "port $port is already in use on this machine. Nothing was changed."
+		fi
+	done
+	mkdir -p "$STATE"
+	echo "net.ipv4.ip_unprivileged_port_start = 80" >"$WEB_PORTS"
+	sysctl -q -p "$WEB_PORTS"
+	open_ports 80 443
+	say "Ports 80 and 443 can be used now"
 }
 
 remove() {
@@ -230,6 +250,10 @@ remove() {
 		while read -r port; do ufw delete allow "$port/tcp" || true; done <"$STATE/ports"
 	fi
 	rm -f "$MODULES"
+	if [[ -f $WEB_PORTS ]]; then
+		rm -f "$WEB_PORTS"
+		sysctl -q net.ipv4.ip_unprivileged_port_start=1024
+	fi
 	if [[ -f $STATE/packages ]]; then
 		echo "Packages that this script installed, left in place: $(sort -u "$STATE/packages" | xargs)"
 	fi
@@ -241,6 +265,7 @@ remove() {
 case ${1:-setup} in
 	setup) setup ;;
 	check) show_machine ;;
+	web) web ;;
 	remove) remove ;;
 	*) die "unknown option: $1" ;;
 esac
