@@ -1,5 +1,6 @@
 import {
 	ActionRowBuilder,
+	ActivityType,
 	ButtonBuilder,
 	ButtonStyle,
 	Client,
@@ -15,6 +16,7 @@ import {
 	type ButtonInteraction,
 	type ChatInputCommandInteraction,
 	type ClientOptions,
+	type Guild,
 	type InteractionReplyOptions,
 	Routes,
 } from "discord.js";
@@ -335,6 +337,12 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		created.on(Events.Error, logError);
 		created.once(Events.ClientReady, (ready) => {
 			console.log(`Discord bot: connected as ${ready.user.username}, in ${ready.guilds.cache.size} server(s)`);
+			for (const guild of ready.guilds.cache.values()) console.log(`Discord bot: ${visibleChannels(guild)}`);
+			// Sent again once the servers are known: with only the status of the login, one server still listed it as offline.
+			ready.user.setPresence({
+				status: "online",
+				activities: [{ name: "status", type: ActivityType.Custom, state: "/duel to challenge a player" }],
+			});
 			// Replaces the whole list, so commands removed from the code disappear from Discord too.
 			ready.application.commands.set(commands).catch(logError);
 		});
@@ -383,6 +391,14 @@ function answersAreHidden(interaction: ChatInputCommandInteraction): boolean {
 		interaction.authorizingIntegrationOwners.guildId === null &&
 		!interaction.memberPermissions?.has(PermissionFlagsBits.UseExternalApps)
 	);
+}
+
+/** A member list shows only those who can view its channel, so this explains a bot that is missing there. */
+function visibleChannels(guild: Guild): string {
+	const { me } = guild.members;
+	const channels = [...guild.channels.cache.values()].filter((channel) => channel.isTextBased() && !channel.isThread());
+	const visible = channels.filter((channel) => me && channel.permissionsFor(me).has(PermissionFlagsBits.ViewChannel));
+	return `server ${guild.id}: can view ${visible.length} of ${channels.length} text channels`;
 }
 
 function link(label: string, url: string): ButtonBuilder {
