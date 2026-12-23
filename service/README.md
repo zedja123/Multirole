@@ -1,0 +1,50 @@
+# MASQPro service
+
+Accounts with Discord sign-in, the ranked queue, ratings and the Discord bot. It runs beside Multirole, which owns the
+rooms and the rules, and talks to it through the [match endpoint](../docs/matches.md). It needs Node 22.18 or later and
+no build: `npm ci`, `npm start`. Checks: `npm run check`, `npm test`.
+
+## Settings
+
+Environment variables, or `/run/secrets/service.env`, which wins.
+
+| Name | What it is |
+|---|---|
+| `PUBLIC_URL` | Address of the service for players, with HTTPS. `<PUBLIC_URL>/signin/callback` must be a redirect of the Discord application |
+| `DISCORD_APP_ID`, `DISCORD_CLIENT_SECRET` | For sign-in |
+| `DISCORD_BOT_TOKEN` | For the bot. Without it there is no bot |
+| `GAME_HOST`, `GAME_PORT` | Address of Multirole for players. Default: the host of `PUBLIC_URL`, 7911 |
+| `MULTIROLE_URL`, `MATCH_API_KEY_FILE` | Match endpoint. Default: `http://server:7980`, `/run/secrets/match-api.key` |
+| `RANKED_BANLIST` | Title of the ban list of ranked matches, or words of it. Default: `Ranked` |
+| `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
+| `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused. Empty: not checked |
+| `DATABASE`, `PORT` | Default: `data/service.db`, 8080 |
+
+- `node src/backup.ts <file>` copies the database while the service runs.
+- `node src/ban.ts <name> <days>` keeps a player out of ranked matches.
+
+## API of MASQPro
+
+JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<code>"}`.
+
+| Request | What it does |
+|---|---|
+| `POST /v1/signin` | `{id, secret, url}`. The client opens `url` in the browser, where the player signs in and gets a code |
+| `POST /v1/signin/finish` `{id, secret, code}` | `{token, profile}`, or 403 `wrong_code`: 5 tries, 10 minutes |
+| `POST /v1/signout`, `GET /v1/me`, `DELETE /v1/me` | The session and the account |
+| `POST /v1/queue` `{version, cards}` | Looks for a match. Errors: `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
+| `DELETE /v1/queue` | Stops looking |
+| `GET /v1/status` | `{queue, match, playing, wait, banned, profile}`. Must be asked at least every 30 s to stay in the queue |
+| `GET /v1/history`, `GET /v1/ladder` | Matches of the player; best players |
+
+`match` is `{id, kind, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
+`ticket` as the password within `expires` seconds.
+
+## Rules
+
+- Ranked: best of 3. Opponents within 100 points, 50 more every 15 s, anyone after 3 minutes.
+- Elo from 1500, K = 40 for 20 matches and 20 after them. Only the match counts, not the duels.
+- Only the first 3 matches in 24 hours between the same two players are rated. The ladder shows players with 10.
+- Who does not come to a ranked match, or is not ready, waits 5 minutes. Challenges are not rated.
+- The sign-in code protects against a link sent by someone else: only the page shows it, and only the client that
+  started the sign-in can use it. The database has hashes of the session tokens, not the tokens.

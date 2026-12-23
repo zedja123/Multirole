@@ -1,0 +1,30 @@
+name: service
+on:
+  push:
+    paths: ['service/**', '.github/workflows/service.yml']
+  pull_request:
+    paths: ['service/**', '.github/workflows/service.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: service
+    steps:
+    - uses: actions/checkout@v6
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+    - run: npm ci
+    - run: npm run check
+    - run: npm test
+    - name: The image starts
+      run: |
+        docker build -t service .
+        docker run -d --name service --read-only --tmpfs /tmp --tmpfs /service/data -p 8080:8080 service
+        curl --retry 10 --retry-all-errors --retry-delay 1 -fsS localhost:8080/health
+        docker exec service node src/backup.ts /tmp/copy.db
+        docker stop service && docker logs service
+        test "$(docker inspect -f '{{.State.ExitCode}}' service)" = 0
