@@ -55,7 +55,7 @@ export interface MatchMessage {
   format: string;
   room: number;
   ticket: string;
-  /** Seconds left to enter. */
+  /** Seconds left to enter. It stays at 0 until the match ends. */
   expires: number;
 }
 
@@ -135,8 +135,8 @@ export class Matches {
     const waiting = this.#queue.get(id);
     if (waiting) waiting.seen = now;
     const m = this.#open(id);
-    // The ticket works until the room is full, but Multirole only tells the end. Showing it for longer does no harm.
-    const match = m && m.room !== null && m.expires > now ? this.#message(m, id) : null;
+    // Also after its time, for whoever comes back to the room before the duel. Multirole refuses the others.
+    const match = m && m.room !== null ? this.#message(m, id) : null;
     return { queue: waiting ? { seconds: Math.floor((now - waiting.since) / 1000) } : null, match, playing: m !== null };
   }
 
@@ -150,7 +150,7 @@ export class Matches {
       format: m.format,
       room: m.room!,
       ticket: m.a === id ? m.ticket_a : m.ticket_b,
-      expires: Math.ceil((m.expires - this.#now()) / 1000),
+      expires: Math.max(0, Math.ceil((m.expires - this.#now()) / 1000)),
     };
   }
 
