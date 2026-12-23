@@ -32,13 +32,16 @@ public:
 	        PointsType points) noexcept;
 	Banlist(bool whitelist, DictType dict, bool genesys, uint32_t genesysCap,
 	        PointsType points, bool domain, DomainType masters,
-	        CodeSetType forbiddenMasters) noexcept;
+	        CodeSetType forbiddenMasters, bool genesysOcg = false) noexcept;
 
 	bool IsWhitelist() const noexcept;
 	const DictType& Dict() const noexcept;
 	// Genesys format (MASQPro): point list with a total point cap.
 	bool IsGenesys() const noexcept;
 	uint32_t GenesysCap() const noexcept;
+	// Whether it is the list of the OCG, which has its own points and allows
+	// cards of the OCG only. Any other Genesys list allows the TCG only.
+	bool IsGenesysOcg() const noexcept;
 	const PointsType& Points() const noexcept;
 	// Domain format (MASQPro): one Deck Master per deck, singleton, and every
 	// card within the domain of the Deck Master.
@@ -57,6 +60,7 @@ private:
 	const bool domain;
 	DomainType masters;
 	CodeSetType forbiddenMasters;
+	const bool genesysOcg;
 };
 
 using BanlistPtr = std::shared_ptr<Banlist>;

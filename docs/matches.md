@@ -46,7 +46,7 @@ Every request has the header `Authorization: Bearer <key>`. Errors are `{"error"
 
 - `id`: up to 64 letters, digits, `-` or `_`. Never used before.
 - `banlist`: a title, or words of it: `TCG` finds `2026.10 TCG`. An unknown list is refused (422), not ignored. `null`
-  plays without a list. Domain and Genesys lists bring their own rules, as in other rooms (Genesys: `allowed` is always 1).
+  plays without a list. Domain and Genesys lists bring their own rules, as in other rooms (Genesys: `allowed` is always 1, or 0 with a list that has `$genesys <points> ocg`).
 - `allowed`: as in `YGOPro::AllowedCards` (7: OCG, TCG and custom). `prerelease` is an extra check, because custom
   settings also let some pre-release cards in.
 - Everything in `options` is optional. The values above are the defaults, but for `banlist` (none) and `allowed` (2).

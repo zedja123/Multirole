@@ -61,6 +61,17 @@ export const formats: readonly Format[] = [
 			forbiddenTypes: TYPE_PENDULUM | TYPE_LINK,
 		},
 	},
+	{
+		id: "genesys-ocg",
+		name: "Genesys (OCG)",
+		settings: {
+			...standard,
+			banlist: "OCG Genesys",
+			allowed: OCG_ONLY,
+			duelFlags: GENESYS,
+			forbiddenTypes: TYPE_PENDULUM | TYPE_LINK,
+		},
+	},
 	{ id: "tcg", name: "TCG", settings: { ...standard, banlist: "TCG", allowed: TCG_ONLY } },
 	{ id: "ocg", name: "OCG", settings: { ...standard, banlist: "OCG", allowed: OCG_ONLY } },
 	{

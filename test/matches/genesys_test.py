@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A ranked Genesys match with the real cards, scripts and point list: two players sign in, find each other, have decks
 refused, and play a best of 3 with random legal decks until each duel ends by the rules of the game. Before that, rooms
-that players host themselves with the Genesys list take cards of the TCG only, whatever the host asks for.
+that players host themselves with a Genesys list take cards of the TCG only, or of the OCG only with the list of the OCG,
+whatever the host asks for.
 
   genesys_test.py <multirole build dir> <libocgcore.so> <MASQPro dir> <BabelCDB dir> <CardScripts dir> <ZedjaCustomCards dir>
                   [--seed N]
@@ -31,9 +32,9 @@ import server_test as T  # noqa: E402
 
 MONSTER, SPELL, TRAP, TOKEN, SKILL = 1, 2, 4, 0x4000, 0x8000000
 EXTRA, PENDULUM, LINK = 0x40 | 0x2000 | 0x800000 | 0x4000000, 0x1000000, 0x4000000
-BANNED_LIST, OCG_CARD, WRONG_TYPE, TOO_MANY_POINTS, UNOFFICIAL = 1, 2, 9, 0x10, 0xA
+BANNED_LIST, OCG_CARD, TCG_CARD, WRONG_TYPE, TOO_MANY_POINTS, UNOFFICIAL = 1, 2, 3, 9, 0x10, 0xA
 PZONES_EMZONES = 0x800 | 0x1000 | 0x2000
-TCG_ONLY = 1
+OCG_ONLY, TCG_ONLY = 0, 1
 SIDE_DECK = 7  # The server asks for the side deck.
 
 
@@ -46,14 +47,27 @@ def make_repos(work, a):
 	return {n: remotes / n for n in ("scripts", "databases", "banlists", "bin")}
 
 
+def list_hash(text, cap, lines):
+	"""The hash of a Genesys list, as the clients calculate it."""
+	assert text.count("\n!") == 1
+	value = 0x7dfcee6a ^ 0x47454E53 ^ cap * 0x9E3779B1
+	for code, count, points in lines:
+		value ^= code << 18 ^ code >> 14 ^ code << 27 + count ^ code >> 5 - count
+		if points:
+			value ^= (code << 7 ^ code >> 25) ^ points * 0x85EBCA77
+	return value & 0xFFFFFFFF
+
+
 class Cards:
-	def __init__(self, a):
-		text = (Path(a.custom) / "lflists/Genesys.lflist.conf").read_text(encoding="utf-8")
+	def __init__(self, a, file="Genesys", scope=2):
+		text = (Path(a.custom) / f"lflists/{file}.lflist.conf").read_text(encoding="utf-8")
 		self.points = {int(c): int(p) for c, p in re.findall(r"^(\d+) 3 (\d+) --", text, re.M)}
 		self.cap = int(re.search(r"^\$genesys (\d+)", text, re.M)[1])
+		lines = [tuple(map(int, x)) for x in re.findall(r"^(\d+) (\d) (\d+) --", text, re.M)]
+		self.hash, self.banned = list_hash(text, self.cap, lines), [code for code, count, _ in lines if not count]
 		self.all = {c: (ot, alias, kind) for c, ot, alias, kind in
 		            sqlite3.connect(Path(a.babel) / "cards.cdb").execute("select id, ot, alias, type from datas")}
-		legal = [c for c, (ot, alias, kind) in self.all.items() if ot in (2, 3)
+		legal = [c for c, (ot, alias, kind) in self.all.items() if ot in (scope, 3) and c not in self.banned
 		         and not alias and not kind & (TOKEN | SKILL | PENDULUM | LINK) and (Path(a.scripts) / f"official/c{c}.lua").exists()]
 		self.main = [c for c in legal if not self.all[c][2] & EXTRA]
 		self.monsters = [c for c in self.main if self.all[c][2] & MONSTER]
@@ -153,6 +167,24 @@ def main():
 			assert refused(host, decks[0]) is None, asked
 			host.close()
 		print("ok     hosted Genesys rooms: TCG cards only, whatever the host asks for")
+		assert banlist == cards.hash
+		ocg = Cards(a, "GenesysOCG", 1)
+		only_tcg = next(c for c, (ot, alias, kind) in ocg.all.items() if ot == 2 and not alias and not kind & (EXTRA | TOKEN | PENDULUM))
+		too_new = next(c for c in ocg.banned if c in ocg.all and ocg.all[c][0] in (1, 3) and not ocg.all[c][2] & (EXTRA | PENDULUM))
+		for asked in range(9):
+			main_deck, extra, side = deck = ocg.deck(rng)
+			host = T.Client(mt.ROOMS, "Host")
+			host.host(T.Setup.info(SimpleNamespace(hash=ocg.hash), 2, allowed=asked))
+			T.pump([host], lambda: host.got("TYPE"))
+			assert struct.unpack_from("<IB", host.got("JOIN")[0]) == (ocg.hash, OCG_ONLY), (asked, host.got("JOIN")[0][:5])
+			for code, kind in ((only_tcg, TCG_CARD), (custom, UNOFFICIAL), (too_new, BANNED_LIST)):
+				assert refused(host, change(code)) == (kind, 0, 0, code), (asked, code)
+			assert refused(host, (main_deck, extra[1:] + [link], side))[0] == WRONG_TYPE
+			wrong = (main_deck[2:] + [c for c in ocg.main if ocg.points.get(c, 0) == 100][:2], extra, side)
+			assert refused(host, wrong) == (TOO_MANY_POINTS, ocg.total(wrong), ocg.cap, 0), asked
+			assert refused(host, (main_deck[1:] + [only_ocg], extra, side)) is None or only_ocg in ocg.banned, asked
+			host.close()
+		print("ok     hosted OCG Genesys rooms: OCG cards only, without the ones that are too new, and with the points of the OCG")
 		print("ok     refused: points of the main and side deck, Link, Pendulum, custom and OCG-only cards")
 
 		for c, d in zip(players, decks):

@@ -107,6 +107,13 @@ test("shows as online, and says in the log which channels it can view", async (t
 	assert.equal(discord.identify.presence.status, "online");
 });
 
+test("Genesys has a version for each region, with its own list and cards", () => {
+	const [tcg, ocg] = ["genesys", "genesys-ocg"].map((id) => formats.find((format) => format.id === id)!);
+	assert.deepEqual([tcg!.settings.banlist, tcg!.settings.allowed], ["Genesys", 1]);
+	assert.deepEqual([ocg!.settings.banlist, ocg!.settings.allowed], ["OCG Genesys", 0]);
+	assert.deepEqual({ ...ocg!.settings, banlist: "Genesys", allowed: 1 }, tcg!.settings);
+});
+
 test("a challenge is accepted, gets a room and shows its result", async () => {
 	await start();
 	const { data, accept } = await challenge({ format: "genesys", best_of: 3 });

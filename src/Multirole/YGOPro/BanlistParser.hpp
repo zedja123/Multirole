@@ -209,6 +209,7 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists, BanlistNames* names 
 	bool whitelist = false;
 	bool genesys = false;
 	uint32_t genesysCap = 0U;
+	bool genesysOcg = false;
 	bool inList = false;
 	bool domain = false;
 	Banlist::DictType dict;
@@ -223,7 +224,7 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists, BanlistNames* names 
 			names->insert_or_assign(title, hash);
 		auto banlist = std::make_shared<Banlist>(whitelist, std::move(dict),
 			genesys, genesysCap, std::move(points), domain, std::move(masters),
-			std::move(forbiddenMasters));
+			std::move(forbiddenMasters), genesysOcg);
 		banlists.emplace(std::piecewise_construct,
 			std::forward_as_tuple(hash),
 			std::forward_as_tuple(std::move(banlist))
@@ -270,6 +271,9 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists, BanlistNames* names 
 			}
 			genesys = true;
 			genesysCap = cap;
+			// "$genesys <cap> ocg". Not in the hash: older clients read the
+			// same list without knowing the word.
+			genesysOcg = l.find(" ocg") != std::string::npos;
 			hash ^= Detail::GenesysCapSalt(cap);
 			continue;
 		}
@@ -292,6 +296,7 @@ void ParseForBanlists(Stream& stream, BanlistMap& banlists, BanlistNames* names 
 			whitelist = false;
 			genesys = false;
 			genesysCap = 0U;
+			genesysOcg = false;
 			inList = true;
 			domain = false;
 			dict.clear();
