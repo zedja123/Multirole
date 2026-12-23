@@ -1,6 +1,6 @@
 name: vps-image
-# Builds the server for the VPS (util/vps) and keeps each version in the packages of this
-# repository. It installs nothing: "masqpro update" on the VPS does.
+# Builds the server for the VPS (util/vps) and the service beside it (service) and keeps each version in the packages of this
+# repository, both with the same tag. It installs nothing: "masqpro update" on the VPS does.
 on:
   push:
     branches: [master, 'test/**']
@@ -36,11 +36,17 @@ jobs:
         core=$(git -C masqpro rev-parse --short=7 HEAD)
         kind=test
         if [ "$BRANCH" = master ]; then kind=master; fi
-        image="ghcr.io/${OWNER,,}/masqpro-server:$kind-$server-$core"
+        tag="$kind-$server-$core"
+        image="ghcr.io/${OWNER,,}/masqpro-server:$tag"
+        service="ghcr.io/${OWNER,,}/masqpro-service:$tag"
         docker build -f multirole/util/vps/Dockerfile --build-context masqpro=masqpro \
           --label "org.opencontainers.image.source=$SOURCE" \
           --label "org.opencontainers.image.revision=$server" \
           -t "$image" multirole
+        docker build --label "org.opencontainers.image.source=$SOURCE" \
+          --label "org.opencontainers.image.revision=$server" \
+          -t "$service" multirole/service
         echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        docker push "$service"
         docker push "$image"
         echo "Install it with: \`masqpro update test $image\`" >> "$GITHUB_STEP_SUMMARY"
