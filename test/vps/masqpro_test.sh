@@ -1,0 +1,102 @@
+#!/bin/bash
+
+# Tests util/vps/masqpro with stand-ins for the server, the accounts service and Discord. Needs Docker and Python,
+# and the ports of the test server (7921, 7932) free. Refuses to run where a real test server exists.
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+docker container inspect masqpro-test masqpro-live &>/dev/null && { echo "A real server exists here."; exit 1; }
+MASQPRO_ROOT=$(mktemp -d)
+export MASQPRO_ROOT MASQPRO_DISCORD_API=http://127.0.0.1:8199 no_proxy=127.0.0.1,localhost
+export DOCKER_HOST=${DOCKER_HOST:-unix:///var/run/docker.sock}
+python3 fake/discord.py 8199 &
+discord=$!
+cleanup() {
+	kill "$discord"
+	docker rm -f masqpro-test masqpro-test-service &>/dev/null || true
+	docker network rm masqpro-test &>/dev/null || true
+	rm -rf "$MASQPRO_ROOT"
+}
+trap cleanup EXIT
+
+m() { bash ../../util/vps/masqpro "$@"; }
+secrets() { printf '%s\n' "$2" "$3" | m secrets "$1" 2>&1; }
+dir=$MASQPRO_ROOT/test
+count=0
+# check <what> <text that the output must have> <command...>
+check() {
+	local what=$1 want=$2 got
+	shift 2
+	got=$("$@" 2>&1) || true
+	if [[ $got != *"$want"* ]]; then
+		printf 'FAILED: %s\nWanted: %s\nGot: %s\n' "$what" "$want" "$got"
+		exit 1
+	fi
+	count=$((count + 1))
+	echo "ok: $what"
+}
+
+for tag in v1 v2; do
+	for part in server service; do
+		docker build -q --target "$part" -t "fake/masqpro-$part:$tag" fake >/dev/null
+	done
+done
+docker build -q --target server -t fake/masqpro-server:alone fake >/dev/null
+
+check "server without secrets" "The test server is running." m update test fake/masqpro-server:v1
+check "no service without secrets" "No such" docker container inspect masqpro-test-service
+
+check "nothing saved yet" "no saved value" secrets test "" ""
+check "refused token" "refused the bot token" secrets test wrong secret1
+check "token of another application" "another Discord application" secrets test other secret1
+check "token with other characters" "characters" secrets test 'a"b' secret1
+check "nothing was written" "No such file" ls "$dir/service.env"
+check "good token, pasted with spaces" "are saved" secrets test $' good.tok-en_1 \r' secret1
+check "only the owner reads it" "600" stat -c %a "$dir/service.env"
+check "the same bot on both servers" "already uses this bot" secrets live good.tok-en_1 secret1
+echo PUBLIC_URL=https://example.org >>"$dir/service.env"
+check "Enter keeps the token" "are saved" secrets test "" secret2
+check "other settings stay" $'PUBLIC_URL=https://example.org\nDISCORD_APP_ID=1523725249252687953\nDISCORD_BOT_TOKEN=good.tok-en_1\nDISCORD_CLIENT_SECRET=secret2' \
+	cat "$dir/service.env"
+
+check "settings from before the service" 'no "matchApi" part' m restart test
+echo '{"matchApi": {}}' >"$dir/config.json"
+check "restart starts the service" "accounts service of the test server is running" m restart test
+check "no warning with the right settings" "clean" bash -c \
+	'bash ../../util/vps/masqpro restart test 2>&1 | grep matchApi || echo clean'
+check "they reach each other with one key" "same key" curl -s --max-time 5 http://127.0.0.1:7921
+check "status" "accounts service: memory" m status
+check "no secret in docker inspect" "clean" bash -c \
+	'docker inspect masqpro-test masqpro-test-service | grep -qE "good.tok|secret2" || echo clean'
+check "the service has no open port" "[]" bash -c \
+	'docker inspect -f "{{json .HostConfig.PortBindings}}" masqpro-test-service | sed "s/{}/[]/; s/null/[]/"'
+check "logs of the service" "" m logs test service
+
+check "backup" "Saved" m backup
+check "only the owner reads the copies" "700 600" bash -c \
+	'echo $(stat -c %a "$MASQPRO_ROOT/backups" "$MASQPRO_ROOT"/backups/*.tar.gz)'
+files=$(tar tzf "$MASQPRO_ROOT"/backups/*.tar.gz)
+check "the copy has the accounts" "test/accounts/backup.db" echo "$files"
+check "the copy has no secret or key" "clean" bash -c "grep -E 'service.env|\\.key|accounts.db' <<<'$files' || echo clean"
+
+check "update changes both" "accounts service of the test server is running" m update test fake/masqpro-server:v2
+check "the service has the new version" "masqpro-service:v2" docker inspect -f '{{.Config.Image}}' masqpro-test-service
+check "a version without a service changes nothing" "masqpro-service:v2" bash -c \
+	'bash ../../util/vps/masqpro update test fake/masqpro-server:alone &>/dev/null; docker ps --format "{{.Image}}"'
+check "back changes both" "accounts service of the test server is running" m back test
+check "the service has the old version" "masqpro-service:v1" docker inspect -f '{{.Config.Image}}' masqpro-test-service
+
+m stop test >/dev/null
+echo fake/masqpro-server:alone >"$dir/image"
+check "going back to a version without a service" "or this version has none" m start test
+check "that server runs" "test: running" m status
+m stop test >/dev/null
+echo fake/masqpro-server:v1 >"$dir/image"
+echo BREAK=1 >>"$dir/service.env"
+check "a broken service is reported" "Duels work without it" m start test
+check "and the server still runs" "test: running" m status
+check "status says that it is missing" "accounts service: STOPPED" m status
+check "stop" "The test server stopped." m stop test
+
+echo "All $count checks passed."

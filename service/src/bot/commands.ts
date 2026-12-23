@@ -1,0 +1,39 @@
+import {
+	ApplicationIntegrationType,
+	InteractionContextType,
+	SlashCommandBuilder,
+	type RESTPostAPIApplicationCommandsJSONBody,
+} from "discord.js";
+import { formats } from "./formats.ts";
+
+// Servers that added the bot, and any conversation of a player who added it to their own account.
+function command(name: string, description: string): SlashCommandBuilder {
+	return new SlashCommandBuilder()
+		.setName(name)
+		.setDescription(description)
+		.setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
+		.setContexts(InteractionContextType.Guild, InteractionContextType.PrivateChannel);
+}
+
+export const commands: RESTPostAPIApplicationCommandsJSONBody[] = [
+	command("duel", "Challenge a player to an unrated duel in MASQPro")
+		.addUserOption((option) => option.setName("player").setDescription("Who to challenge").setRequired(true))
+		.addStringOption((option) =>
+			option
+				.setName("format")
+				.setDescription("Domain if you don't choose")
+				.addChoices(formats.map((format) => ({ name: format.name, value: format.id }))),
+		)
+		.addIntegerOption((option) =>
+			option
+				.setName("best_of")
+				.setDescription("Single duel if you don't choose")
+				.addChoices({ name: "Single duel", value: 1 }, { name: "Best of 3", value: 3 }),
+		)
+		.toJSON(),
+	command("rank", "Show a player's rating and record")
+		.addUserOption((option) => option.setName("player").setDescription("You if you don't choose"))
+		.toJSON(),
+	command("ladder", "Show the top ranked players").toJSON(),
+	command("masqpro", "Download MASQPro, sign in, or add this bot to a server").toJSON(),
+];

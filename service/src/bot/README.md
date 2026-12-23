@@ -1,0 +1,28 @@
+# Discord bot
+
+Part of the accounts service. `startBot(backend, config)` connects to Discord's gateway, so the bot needs no public
+port. It never rejects: without Discord, or with a wrong token, the rest of the service works.
+
+| Command | What it does |
+|---|---|
+| `/duel player [format] [best_of]` | Challenges a player. Only that player can accept, for 10 minutes; Decline by the challenger withdraws it. |
+| `/rank [player]` | Rating, record and place on the ladder |
+| `/ladder` | The top 10 |
+| `/masqpro` | Links to download, sign in, and add the bot to a server or to one's own account |
+
+Links that add the bot:
+
+- To a server: <https://discord.com/oauth2/authorize?client_id=1523725249252687953&scope=bot+applications.commands&permissions=0&integration_type=0>
+- To one's own account, for use anywhere: <https://discord.com/oauth2/authorize?client_id=1523725249252687953&scope=applications.commands&integration_type=1>
+
+Facts that are easy to miss:
+
+- The bot asks for no permission and no intent. It answers through the interaction, which Discord allows for 15 minutes.
+  A later result needs the bot to see the channel; without that, the message stays as it was.
+- An open challenge lives in the ids of its buttons, so it survives a restart. The limit of one open challenge per
+  player does not, and neither does the result of a duel that was being played.
+- `formats.ts` repeats the room settings that MASQPro uses for each format. Change both together.
+- Challenges are unrated, so that friends can't trade wins.
+
+`test/bot/` runs the real discord.js against a stand-in for Discord on this machine: `node --test 'test/bot/*.test.ts'`.
+`test/matches/challenge_test.py` plays whole challenges with the service and a real Multirole.

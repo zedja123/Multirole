@@ -23,6 +23,7 @@ from pathlib import Path
 import match_test as mt
 
 PORT, DISCORD = 18600, 18601
+HEADERS = {}  # Sent with every request to the service.
 SERVICE = Path(__file__).parents[2] / "service"
 
 
@@ -50,7 +51,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def http(method, path, body=None, key=None):
 	data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
-	r = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data, {"Authorization": f"Bearer {key}"} if key else {}, method=method)
+	r = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data, {"Authorization": f"Bearer {key}", **HEADERS} if key else HEADERS, method=method)
 	try:
 		with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(r, timeout=10) as answer:
 			return answer.status, answer.read().decode(), answer.headers

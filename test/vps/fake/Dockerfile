@@ -1,0 +1,12 @@
+# Stand-ins for the server and the accounts service, to test util/vps/masqpro.
+FROM node:24-alpine AS server
+WORKDIR /multirole
+COPY server.mjs ./
+RUN echo '{}' > config.json
+CMD ["node", "server.mjs"]
+
+FROM node:24-alpine AS service
+WORKDIR /service
+COPY service.mjs ./
+COPY backup.ts ./src/
+CMD ["node", "service.mjs"]
