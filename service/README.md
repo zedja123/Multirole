@@ -32,12 +32,12 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `POST /v1/signin` | `{id, secret, url}`. The client opens `url` in the browser, where the player signs in and gets a code |
 | `POST /v1/signin/finish` `{id, secret, code}` | `{token, profile}`, or 403 `wrong_code`: 5 tries, 10 minutes |
 | `POST /v1/signout`, `GET /v1/me`, `DELETE /v1/me` | The session and the account |
-| `POST /v1/queue` `{version, cards, ranking}` | Looks for a match, in one ranking at a time. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
+| `POST /v1/queue` `{version, cards, rankings}` | Looks for a match in one or more rankings (their ids). The first match ends the search in all of them. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
 | `DELETE /v1/queue` | Stops looking |
-| `GET /v1/status` | `{queue, match, playing, wait, banned, profile}`. Must be asked at least every 30 s to stay in the queue |
+| `GET /v1/status` | `{queue, match, playing, wait, banned, profile, rules}`. `rules` has the ban list and the allowed cards of each ranking, to check the decks before the search. Must be asked at least every 30 s to stay in the queue |
 | `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
 
-`match` is `{id, kind, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
+`match` is `{id, kind, ranking, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
 `ticket` as the password within `expires` seconds. It is there until the match ends: a player who leaves the room before
 the duel has one minute to come back.
 
@@ -52,6 +52,8 @@ the duel has one minute to come back.
   | `custom` | TCG, OCG and custom | `Ranked` of ZedjaCustomCards: the current list of the World Championship, with the limits of custom cards |
 
 - The lists change by themselves: Multirole looks for new ones every 10 minutes (`updateMinutes` in its config).
+- A player can look for a match in several rankings at once. Of the ones that both players chose, the one with the closest
+  ratings is played, or any of them if they are the same.
 - Best of 3. Opponents within 100 points, 50 more every 15 s, anyone after 3 minutes.
 - Elo from 1500, K = 40 for 20 matches and 20 after them. Only the match counts, not the duels.
 - Only the first 3 matches in 24 hours between the same two players are rated in a ranking. The ladder shows players with 10.

@@ -10,7 +10,7 @@ import { migrations, openDb } from "../src/db.ts";
 import { isOlder } from "../src/http.ts";
 import { Matches } from "../src/matches.ts";
 import type { MatchRequest, MatchResult } from "../src/multirole.ts";
-import { rankings } from "../src/rankings.ts";
+import { type Ranking, rankings } from "../src/rankings.ts";
 import { newRating, searchRange } from "../src/rating.ts";
 
 const [tcg, ocg] = rankings;
@@ -44,8 +44,8 @@ async function setUp(ratings: number[]) {
     matches,
     server,
     playing,
-    enter: (...ids: number[]) => ids.map((id) => matches.enter(accounts.byId(id)!, tcg!)),
-    enterIn: (id: number, ranking = ocg!) => matches.enter(accounts.byId(id)!, ranking),
+    enter: (...ids: number[]) => ids.map((id) => matches.enter(accounts.byId(id)!, [tcg!])),
+    enterIn: (id: number, ...rankings: Ranking[]) => matches.enter(accounts.byId(id)!, rankings.length ? rankings : [ocg!]),
     wait: (seconds: number, ...awake: number[]) => {
       for (; seconds > 0; seconds -= 5) {
         now += Math.min(seconds, 5) * 1000;
@@ -114,7 +114,7 @@ test("without a room the players keep their place, unless they left", async () =
   const pairing = t.matches.pair();
   t.matches.leave(2);
   await pairing;
-  assert.deepEqual(t.matches.status(1), { queue: { ranking: "tcg", seconds: 20 }, match: null, playing: false });
+  assert.deepEqual(t.matches.status(1), { queue: { rankings: ["tcg"], seconds: 20 }, match: null, playing: false });
   assert.equal(t.matches.status(2).queue, null);
   t.server.fail = false;
   t.enter(2);
@@ -163,6 +163,46 @@ test("only a match that nobody came to makes the absent wait", async () => {
   assert.deepEqual(t.enter(1), ["banned"]);
 });
 
+test("a search in several rankings ends with the first match", async () => {
+  const t = await setUp([1500, 1500, 1500]);
+  t.enterIn(1, tcg!, ocg!);
+  t.enterIn(2, ocg!);
+  t.enterIn(3, tcg!);
+  // Both are at the same distance: the one who came first is the opponent.
+  await t.matches.pair();
+  assert.deepEqual(t.playing.map((m) => [m.settings.banlist, ...m.players.map((p) => p.name)]), [["OCG", "P1", "P2"]]);
+  assert.equal(t.matches.status(1).match?.ranking, "ocg");
+  assert.equal(t.matches.status(1).queue, null);
+  assert.deepEqual(t.enterIn(1, tcg!), "busy");
+  await t.matches.pair();
+  assert.equal(t.playing.length, 1);
+  await t.end({ winner: 0 });
+  assert.equal(t.accounts.record(1, "ocg").wins, 1);
+  assert.equal(t.accounts.record(1, "tcg").wins, 0);
+});
+
+test("the ranking with the closest ratings is played", async () => {
+  const t = await setUp([1500, 1560]);
+  for (let i = 0; i < 5; i++) {
+    t.accounts.setRecord(2, "ocg", { rating: 1510, wins: 0, losses: 0, draws: 0 });
+    t.enterIn(1, tcg!, ocg!);
+    t.enterIn(2, tcg!, ocg!);
+    await t.matches.pair();
+    assert.equal(t.playing[0]!.settings.banlist, "OCG");
+    await t.end({ end: "core_crashed", counts: false, winner: null });
+  }
+});
+
+test("the same search again keeps the place, another one does not", async () => {
+  const t = await setUp([1500]);
+  t.enterIn(1, tcg!, ocg!);
+  t.wait(20, 1);
+  t.enterIn(1, ocg!, tcg!);
+  assert.equal(t.matches.status(1).queue?.seconds, 20);
+  t.enterIn(1, ocg!);
+  assert.deepEqual(t.matches.status(1).queue, { rankings: ["ocg"], seconds: 0 });
+});
+
 test("each ranking has its own queue, ratings and ladder", async () => {
   const t = await setUp([1500, 1500, 1500]);
   t.enter(1, 2);
@@ -170,7 +210,7 @@ test("each ranking has its own queue, ratings and ladder", async () => {
   t.enterIn(3);
   await t.matches.pair();
   assert.deepEqual(t.playing.map((m) => [m.settings.banlist, m.settings.allowed, ...m.players.map((p) => p.name)]), [["OCG", 0, "P2", "P3"]]);
-  assert.equal(t.matches.status(1).queue?.ranking, "tcg");
+  assert.deepEqual(t.matches.status(1).queue?.rankings, ["tcg"]);
   await t.end({ winner: 1 });
   assert.deepEqual([2, 3].map((id) => t.accounts.record(id, "ocg").rating), [1480, 1520]);
   assert.deepEqual([2, 3].map((id) => t.accounts.record(id, "tcg").rating), [1500, 1500]);

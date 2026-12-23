@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { type Account, type Accounts, played } from "./accounts.ts";
 import { BackendError, type ChallengeRequest, type ChallengeResult, type RoomSettings } from "./bot-backend.ts";
 import { type Db, transaction } from "./db.ts";
@@ -18,9 +18,14 @@ const RATED_PER_DAY = 3;
 
 export type QueueError = "busy" | "wait" | "banned" | "server_down";
 
+function shuffled<T>(items: readonly T[]): T[] {
+  return items.map((item) => ({ item, at: randomInt(2 ** 32) })).sort((a, b) => a.at - b.at).map(({ item }) => item);
+}
+
 interface Waiting {
   id: number;
-  ranking: Ranking;
+  /** Those where the player looks for a match: the first match ends the search in all of them. */
+  rankings: readonly Ranking[];
   since: number;
   seen: number;
 }
@@ -54,8 +59,9 @@ interface MatchRow {
 export interface MatchMessage {
   id: string;
   kind: "ranked" | "challenge";
+  /** null in a challenge, like the rating. */
+  ranking: string | null;
   opponent: string;
-  /** null in a challenge. */
   opponentRating: number | null;
   format: string;
   room: number;
@@ -111,14 +117,16 @@ export class Matches {
   }
 
   // ---------------------------------------------------------------- queue
-  /** Whoever waits in another ranking changes to this one. */
-  enter(account: Account, ranking: Ranking): QueueError | null {
+  /** Whoever waits in other rankings changes to these. */
+  enter(account: Account, rankings: readonly Ranking[]): QueueError | null {
     const now = this.#now();
     if (account.banned_until > now) return "banned";
     if (account.wait_until > now) return "wait";
     if (this.#open(account.id)) return "busy";
     if (!this.#serverUp) return "server_down";
-    if (this.#queue.get(account.id)?.ranking !== ranking) this.#queue.set(account.id, { id: account.id, ranking, since: now, seen: now });
+    const current = this.#queue.get(account.id)?.rankings;
+    if (current?.length !== rankings.length || !rankings.every((r) => current.includes(r)))
+      this.#queue.set(account.id, { id: account.id, rankings, since: now, seen: now });
     return null;
   }
 
@@ -128,14 +136,14 @@ export class Matches {
   }
 
   /** The state of a player. Asking for it keeps them in the queue. */
-  status(id: number): { queue: { ranking: string; seconds: number } | null; match: MatchMessage | null; playing: boolean } {
+  status(id: number): { queue: { rankings: string[]; seconds: number } | null; match: MatchMessage | null; playing: boolean } {
     const now = this.#now();
     const waiting = this.#queue.get(id);
     if (waiting) waiting.seen = now;
     const m = this.#open(id);
     // Also after its time, for whoever comes back to the room before the duel. Multirole refuses the others.
     const match = m && m.room !== null ? this.#message(m, id) : null;
-    const queue = waiting ? { ranking: waiting.ranking.id, seconds: Math.floor((now - waiting.since) / 1000) } : null;
+    const queue = waiting ? { rankings: waiting.rankings.map((r) => r.id), seconds: Math.floor((now - waiting.since) / 1000) } : null;
     return { queue, match, playing: m !== null };
   }
 
@@ -144,6 +152,7 @@ export class Matches {
     return {
       id: m.id,
       kind: m.kind,
+      ranking: m.ranking,
       opponent: opponent.name,
       opponentRating: m.ranking === null ? null : Math.round(this.#accounts.record(opponent.id, m.ranking).rating),
       format: m.format,
@@ -166,29 +175,38 @@ export class Matches {
     // Who waits the longest chooses first, the closest rating.
     const waiting = [...this.#queue.values()]
       .sort((x, y) => x.since - y.since)
-      .map((w) => ({ w, rating: this.#accounts.record(w.id, w.ranking.id).rating, range: searchRange((now - w.since) / 1000) }));
-    const pairs: [Waiting, Waiting][] = [];
+      .map((w) => ({
+        w,
+        ratings: new Map(w.rankings.map((r) => [r, this.#accounts.record(w.id, r.id).rating])),
+        range: searchRange((now - w.since) / 1000),
+      }));
+    const pairs: [Waiting, Waiting, Ranking][] = [];
     const used = new Set<number>();
     for (const x of waiting) {
       if (used.has(x.w.id)) continue;
-      let best: (typeof waiting)[number] | null = null;
+      let best: { w: Waiting; ranking: Ranking; distance: number } | null = null;
       for (const y of waiting) {
-        if (y === x || y.w.ranking !== x.w.ranking || used.has(y.w.id)) continue;
-        const distance = Math.abs(x.rating - y.rating);
-        if (distance <= Math.max(x.range, y.range) && (!best || distance < Math.abs(x.rating - best.rating))) best = y;
+        if (y === x || used.has(y.w.id)) continue;
+        // In any order, so that two new players who look in the same rankings do not always get the first one.
+        for (const ranking of shuffled(x.w.rankings)) {
+          const other = y.ratings.get(ranking);
+          if (other === undefined) continue;
+          const distance = Math.abs(x.ratings.get(ranking)! - other);
+          if (distance <= Math.max(x.range, y.range) && (!best || distance < best.distance)) best = { w: y.w, ranking, distance };
+        }
       }
       if (!best) continue;
       used.add(x.w.id).add(best.w.id);
-      pairs.push([x.w, best.w]);
+      pairs.push([x.w, best.w, best.ranking]);
     }
     await Promise.all(
-      pairs.map(async ([x, y]) => {
+      pairs.map(async ([x, y, ranking]) => {
         for (const { id } of [x, y]) {
           this.#queue.delete(id);
           this.#pairing.add(id);
         }
         try {
-          await this.#create(x.ranking, x.id, y.id, x.ranking.name, x.ranking.bestOf, x.ranking.settings, RANKED_HOLD);
+          await this.#create(ranking, x.id, y.id, ranking.name, ranking.bestOf, ranking.settings, RANKED_HOLD);
         } catch (e) {
           console.error("No room for a ranked match:", e instanceof Error ? e.message : e);
           this.#nextTry = this.#now() + RETRY_TIME;

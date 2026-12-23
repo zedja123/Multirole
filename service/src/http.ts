@@ -183,10 +183,12 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
         const account = me();
         const body = await readJson(req);
         if (isOlder(text(body, "version"), config.minVersion)) throw new HttpError(426, "old_version");
-        const ranking = rankingOf(text(body, "ranking"));
-        const current = ranking.customCards && cards();
+        const wanted = body.rankings;
+        if (!Array.isArray(wanted) || !wanted.length || wanted.length > config.rankings.length) throw new HttpError(400, "bad_request");
+        const rankings = [...new Set(wanted)].map(rankingOf);
+        const current = rankings.some((r) => r.customCards) && cards();
         if (current && text(body, "cards") !== current) throw new HttpError(426, "old_cards");
-        const error: QueueError | null = matches.enter(account, ranking);
+        const error: QueueError | null = matches.enter(account, rankings);
         if (error) throw new HttpError(error === "server_down" ? 503 : 409, error);
         return state(account);
       }
@@ -215,6 +217,8 @@ export function createWeb({ config, accounts, matches, cards }: Parts): Server {
       wait: Math.max(0, Math.ceil((Math.max(a.wait_until, a.banned_until) - Date.now()) / 1000)),
       banned: a.banned_until > Date.now(),
       profile: profile(a),
+      /** For the client to check the decks before the search. The room has the last word. */
+      rules: config.rankings.map(({ id, settings: { banlist, allowed } }) => ({ id, banlist, allowed })),
     };
   }
 
