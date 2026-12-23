@@ -95,7 +95,10 @@ public:
 
 	inline bool IsHeaderValid() const noexcept
 	{
-		if(GetLength() > MSG_MAX_LENGTH)
+		// NOTE: The length sent by the client counts the type byte, so a value
+		// of 0 or less gives a negative body length, which would become a huge
+		// unsigned size when reading the body.
+		if(const auto length = GetLength(); length < 0 || length > MSG_MAX_LENGTH)
 			return false;
 		switch(GetType())
 		{
