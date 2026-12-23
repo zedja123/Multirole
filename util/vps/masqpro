@@ -196,10 +196,11 @@ back() {
 
 cards() {
 	running || die "The $1 server is not running."
-	local port token
+	local port token failed=0
 	while read -r port token; do
-		docker exec "$NAME" curl -fs --max-time 10 -X POST "http://127.0.0.1:$port/$token" >/dev/null || true
+		docker exec "$NAME" curl -fs --max-time 10 -X POST "http://127.0.0.1:$port/$token" >/dev/null || failed=$((failed + 1))
 	done < <(grep -oE '"webhook(Port|Token)": *("[^"]*"|[0-9]+)' "$DIR/config.json" | sed -E 's/.*: *//; s/"//g' | paste - -)
+	((failed == 0)) || die "$failed of the requests for new cards failed. See: masqpro logs $1"
 	echo "Asked the $1 server to look for new cards. New rooms use them."
 }
 
