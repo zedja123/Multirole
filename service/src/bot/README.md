@@ -17,7 +17,8 @@ Links that add the bot:
 
 Facts that are easy to miss:
 
-- The bot asks for no permission and no intent. It answers through the interaction, which Discord allows for 15 minutes.
+- The bot asks for no permission. Its one intent, Guilds, is not a privileged one: it only makes the bot show as
+  online in the member list. It answers through the interaction, which Discord allows for 15 minutes.
   A later result needs the bot to see the channel; without that, the message stays as it was.
 - An open challenge lives in the ids of its buttons, so it survives a restart. The limit of one open challenge per
   player does not, and neither does the result of a duel that was being played.

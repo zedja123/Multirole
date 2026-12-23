@@ -8,6 +8,7 @@ import {
 	DiscordjsErrorCodes,
 	EmbedBuilder,
 	Events,
+	GatewayIntentBits,
 	MessageFlags,
 	PermissionFlagsBits,
 	escapeMarkdown,
@@ -321,14 +322,19 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 	};
 
 	function createClient(): Client {
-		const created = new Client({ ...config.clientOptions, intents: [] });
+		const created = new Client({
+			...config.clientOptions,
+			// The commands need no intent, but without this one Discord can show a connected bot as offline.
+			intents: [GatewayIntentBits.Guilds],
+			presence: { status: "online" },
+		});
 		created.on(Events.InteractionCreate, (interaction) => {
 			if (interaction.isChatInputCommand()) handlers[interaction.commandName]?.(interaction).catch(logError);
 			else if (interaction.isButton()) challengeButton(interaction).catch(logError);
 		});
 		created.on(Events.Error, logError);
 		created.once(Events.ClientReady, (ready) => {
-			console.log(`Discord bot: connected as ${ready.user.username}`);
+			console.log(`Discord bot: connected as ${ready.user.username}, in ${ready.guilds.cache.size} server(s)`);
 			// Replaces the whole list, so commands removed from the code disappear from Discord too.
 			ready.application.commands.set(commands).catch(logError);
 		});
