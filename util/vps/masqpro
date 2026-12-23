@@ -11,6 +11,7 @@
 #   masqpro cards <server>            Gets the newest cards, scripts and ban lists
 #   masqpro update <server> <image> [now]   Changes to another version of the server
 #   masqpro back <server> [now]       Returns to the version before the last update
+#   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro backup                    Copies settings and replays
 #
 # <server> is "live" or "test".
@@ -21,6 +22,8 @@ readonly ROOT=${MASQPRO_ROOT:-$HOME/server}
 readonly KEEP_BACKUPS=${MASQPRO_KEEP_BACKUPS:-14}
 # Longest wait for the duels to end, in seconds.
 readonly DRAIN=${MASQPRO_DRAIN:-5400}
+readonly DISCORD_APP_ID=1523725249252687953
+readonly DISCORD_API=${MASQPRO_DISCORD_API:-https://discord.com/api/v10}
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
 die() { echo "$*" >&2; exit 1; }
@@ -137,6 +140,50 @@ status() {
 	df -h "$ROOT" | awk 'END {print "VPS: " $4 " of disk free of " $2}'
 }
 
+# Asks for one secret without showing it. An empty answer keeps the saved value.
+ask_secret() {
+	local label=$1 name=$2 value
+	read -rsp "$label (nothing is shown; Enter keeps the saved one): " value || die "Nothing was changed."
+	echo
+	value=${value//[[:space:]]/}
+	if [[ -z $value ]]; then
+		value=$(sed -n "s/^$name=//p" "$DIR/service.env" 2>/dev/null || true)
+		[[ -n $value ]] || die "There is no saved value yet. Nothing was changed."
+	fi
+	[[ $value =~ ^[A-Za-z0-9._-]+$ ]] || die "That has characters that Discord does not use. Copy it again. Nothing was changed."
+	printf -v "$name" %s "$value"
+}
+
+# Fails when Discord refuses the token. The token goes through stdin, because other processes can read arguments.
+check_bot_token() {
+	local answer code
+	answer=$(printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN" |
+		curl -s --max-time 15 -K - -w '\n%{http_code}' "$DISCORD_API/applications/@me") || true
+	code=${answer##*$'\n'}
+	case $code in
+		200) ;;
+		401) die "Discord refused the bot token. Copy it again from the Bot page. Nothing was changed." ;;
+		*) die "Could not ask Discord about the token (answer ${code:-none}). Try again later. Nothing was changed." ;;
+	esac
+	[[ $answer == *"\"id\":\"$DISCORD_APP_ID\""* || $answer == *"\"id\": \"$DISCORD_APP_ID\""* ]] ||
+		die "This token belongs to another Discord application. Nothing was changed."
+}
+
+secrets() {
+	local DISCORD_BOT_TOKEN DISCORD_CLIENT_SECRET
+	mkdir -p "$DIR"
+	ask_secret "Bot token" DISCORD_BOT_TOKEN
+	ask_secret "Client secret" DISCORD_CLIENT_SECRET
+	check_bot_token
+	(
+		umask 077
+		printf '%s=%s\n' DISCORD_APP_ID "$DISCORD_APP_ID" DISCORD_BOT_TOKEN "$DISCORD_BOT_TOKEN" \
+			DISCORD_CLIENT_SECRET "$DISCORD_CLIENT_SECRET" >"$DIR/service.env.new"
+	)
+	mv "$DIR/service.env.new" "$DIR/service.env"
+	echo "Discord accepted the bot token. Both values are saved for the $1 server."
+}
+
 backup() {
 	local dest=$ROOT/backups file name paths=()
 	mkdir -p "$dest"
@@ -158,7 +205,7 @@ backup() {
 command=${1:-}
 case $command in
 	status | backup) "$command" ;;
-	start | stop | update | back | cards) server "${2:-}"; "$command" "${@:2}" ;;
+	start | stop | update | back | cards | secrets) server "${2:-}"; "$command" "${@:2}" ;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
 	logs) server "${2:-}"; docker logs --tail "${3:-50}" "$NAME" 2>&1 ;;
 	*) sed -n '3,/^$/s/^# \{0,1\}//p' "$0" ;;
