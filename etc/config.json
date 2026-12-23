@@ -126,7 +126,8 @@
 	},
 	"scriptProvider": {
 		"observedRepos": [
-			"scripts"
+			"scripts",
+			"bin"
 		],
 		"fileRegex": ".*\\.lua"
 	}

@@ -72,6 +72,7 @@ public:
 	static YGOPro::STOCMsg MakeChat(ChatMsgType type, std::string_view str);
 	// Creates a message used to inform players entering the room
 	YGOPro::STOCMsg MakePlayerEnter(const Room::Client& c) const;
+	YGOPro::STOCMsg MakePlayerEnter(Room::Client::PosType pos, std::string_view name) const;
 	// Creates client Ready status change
 	YGOPro::STOCMsg MakePlayerChange(const Room::Client& c) const;
 	// Creates client status change based on PChangeType

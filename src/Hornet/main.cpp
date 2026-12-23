@@ -24,6 +24,7 @@ static void* handle{nullptr};
 
 #define OCGFUNC(ret, name, args) static ret (*name) args{nullptr};
 #include "../ocgapi_funcs.inl"
+#include "../ocgapi_funcs_multiplayer.inl"
 #undef OCGFUNC
 
 // Methods
@@ -108,6 +109,20 @@ int LoadSO(const char* soPath)
 		DLOpen::UnloadObject(handle);
 		return 1;
 	}
+	try
+	{
+#define OCGFUNC(ret, name, args) \
+		void* name##VoidPtr = DLOpen::LoadFunction(handle, #name); \
+		(name) = reinterpret_cast<decltype(name)>(name##VoidPtr);
+#include "../ocgapi_funcs_multiplayer.inl"
+#undef OCGFUNC
+	}
+	catch(std::runtime_error& e)
+	{
+		// This core only has duels with 2 players.
+		OCG_CreateMultiplayerDuel = nullptr;
+		OCG_DuelRemovePlayer = nullptr;
+	}
 	return 0;
 }
 
@@ -149,8 +164,13 @@ void MainLoop()
 			opts.scriptReader = &ScriptReader;
 			opts.logHandler = &LogHandler;
 			opts.cardReaderDone = &DataReaderDone;
+			const auto extra = Read<OCG_MultiplayerOptions>(rptr);
 			OCG_Duel duel = nullptr;
-			int r = OCG_CreateDuel(&duel, &opts);
+			int r = OCG_DUEL_CREATION_NOT_CREATED;
+			if(extra.players <= 2U)
+				r = OCG_CreateDuel(&duel, &opts);
+			else if(OCG_CreateMultiplayerDuel != nullptr)
+				r = OCG_CreateMultiplayerDuel(&duel, &opts, &extra);
 			auto* wptr = hss->bytes.data();
 			Write<int>(wptr, r);
 			Write<OCG_Duel>(wptr, duel);
@@ -202,6 +222,16 @@ void MainLoop()
 			const auto duel = Read<OCG_Duel>(rptr);
 			const auto length = Read<std::size_t>(rptr);
 			OCG_DuelSetResponse(duel, rptr, length);
+			break;
+		}
+		case Action::OCG_DUEL_REMOVE_PLAYER:
+		{
+			const auto* rptr = hss->bytes.data();
+			const auto duel = Read<OCG_Duel>(rptr);
+			const auto team = Read<uint8_t>(rptr);
+			const auto reason = Read<uint8_t>(rptr);
+			if(OCG_DuelRemovePlayer != nullptr)
+				OCG_DuelRemovePlayer(duel, team, reason);
 			break;
 		}
 		case Action::OCG_LOAD_SCRIPT:

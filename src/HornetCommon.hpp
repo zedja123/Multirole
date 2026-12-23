@@ -31,6 +31,7 @@ enum class Action : uint8_t
 	OCG_DUEL_PROCESS, // Callbacks: DataReader, ScriptReader
 	OCG_DUEL_GET_MESSAGE, // Callbacks: none
 	OCG_DUEL_SET_RESPONSE, // Callbacks: none
+	OCG_DUEL_REMOVE_PLAYER, // Callbacks: none
 	OCG_LOAD_SCRIPT, // Callbacks: ScriptReader
 	OCG_DUEL_QUERY_COUNT, // Callbacks: none
 	OCG_DUEL_QUERY, // Callbacks: none
