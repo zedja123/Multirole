@@ -33,7 +33,8 @@ export const home = (downloadUrl: string, ladders: { name: string; players: Ladd
   page(
     "MASQPro",
     `<p>Yu-Gi-Oh! duels online, with official and custom cards.</p>
-<p><a class="button" href="${e(downloadUrl)}">Download MASQPro</a></p>
+<p><a class="button" href="${e(downloadUrl)}">Download MASQPro for Windows</a></p>
+<p class="soft">The first time you open it, accept the update to get the newest version. If you already have MASQPro, just start it: it updates by itself.</p>
 <p>To play online, open MASQPro and sign in with Discord. LAN, duels against the computer, replays and the deck editor need no account.</p>
 ${ladders
   .map(
@@ -67,7 +68,7 @@ export const join = (appId: string, downloadUrl: string) =>
     `<p>If MASQPro is open, go to it: it asks you to join. You must be signed in with your Discord account.</p>
 ${appId ? `<p><a class="button" href="discord-${e(appId)}://">Open MASQPro</a></p>` : ""}
 <p>If nothing opens, start MASQPro yourself. The room waits for 10 minutes after the challenge was accepted.</p>
-<p class="soft">No MASQPro yet? <a href="${e(downloadUrl)}">Download it</a>.</p>`,
+<p class="soft">No MASQPro yet? <a href="${e(downloadUrl)}">Download it for Windows</a>.</p>`,
   );
 
 export const message = (title: string, text: string) => page(title, `<p>${e(text)}</p>`);
