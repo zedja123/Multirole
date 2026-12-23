@@ -22,6 +22,9 @@ Str MULTIROLE_HOSTING_THREADS_NUM = "Hosting will use {0} threads.";
 Str MULTIROLE_INIT_SUCCESS = "Initialization finished successfully!";
 Str MULTIROLE_GOODBYE = "Good bye!";
 Str MULTIROLE_CLEANING_UP = "Closing acceptors and repositories...";
+Str MULTIROLE_MATCH_API = "Match service endpoint on {0}, port {1}.";
+Str MULTIROLE_MATCH_API_KEY = "There will be no ranked matches: the key file of matchApi is missing, or its key has less than 32 characters.";
+Str MATCH_REPORTS_NOT_A_DIR = "The path for match results is not a directory.";
 Str MULTIROLE_REMAINING_ROOMS = "Rooms that were not closed: {0}";
 
 Str MAIN_SERVER_INIT_FAILURE = "Could not initialize server: {0}\n";
@@ -73,6 +76,10 @@ Str CLIENT_ROOM_CORE_EXCEPT =
 "Internal scripting engine error! This incident has been reported.";
 
 Str SCRIPT_LOGGER_USER_MSG = "User debug message: ";
+
+Str CLIENT_MATCH_NOT_READY = "The match was cancelled: not everyone was ready in time.";
+Str CLIENT_MATCH_SIDE_DECK_TIME = "You have 3 minutes to change your deck.";
+Str CLIENT_MATCH_SIDE_DECK_TIMEOUT = "The time to change decks is over.";
 
 Str CLIENT_ROOM_KICKED = "{0} has been kicked.";
 

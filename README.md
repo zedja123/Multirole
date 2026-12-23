@@ -132,6 +132,8 @@ The configuration file must be placed in the same working directory as Multirole
 
       * `path`: Path to a directory where room log files will be saved to. If the directory doesn't exist, it'll be created non-recursively.
 
+  * `matchApi`: Optional, for ranked matches and challenges. See [docs/matches.md](docs/matches.md).
+
   * `replayManager`: `Service::ReplayManager` settings, the service that provides replay ids and saves replays in the local filesystem:
 
     * `save`: Flag to decide if replays should be saved or not to the filesystem.

@@ -3,15 +3,15 @@
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 
+#include "RoomOptions.hpp"
 #include "../I18N.hpp"
 #include "../Lobby.hpp"
 #include "../STOCMsgFactory.hpp"
 #include "../Workaround.hpp"
 #include "../Room/Client.hpp"
 #include "../Room/Instance.hpp"
+#include "../Room/Match.hpp"
 #include "../Service/BanlistProvider.hpp"
-#include "../Service/ScriptProvider.hpp"
-#include "../YGOPro/Banlist.hpp"
 #include "../YGOPro/Config.hpp"
 #include "../YGOPro/CTOSMsg.hpp"
 #include "../YGOPro/StringUtils.hpp"
@@ -194,121 +194,15 @@ private:
 				0U, // NOTE: id, set by lobby.
 				{{}}, // NOTE: seed, set by lobby.
 				roomHosting.svc.banlistProvider.GetBanlistByHash(p->hostInfo.banlistHash),
-				p->hostInfo
+				p->hostInfo,
+				nullptr
 			};
-			// Fix some of the options back into expected values in case of
-			// exceptions.
-			auto& hi = info.hostInfo;
-			if(info.banlist == nullptr)
-				hi.banlistHash = 0U;
-			const bool multiplayer = hi.IsMultiplayer();
-			const auto players = std::clamp(hi.t0Count, 3, 4);
-			hi.t0Count = std::clamp(hi.t0Count, 1, 3);
-			hi.t1Count = std::clamp(hi.t1Count, 1, 3);
-			hi.bestOf = std::max(hi.bestOf, 1);
-			// Cap limits due to resource contrains.
-			auto FixLimit = [](auto& lim)
+			if(!FixRoomOptions(info.hostInfo, info.banlist.get(), roomHosting.svc))
 			{
-				// Maximum limit is arbitrarily limited due to packet size.
-				lim.max = std::min(lim.max, uint16_t{999});
-				// Minimum limit should never be greater than max.
-				lim.min = std::min(lim.min, lim.max);
-			};
-			FixLimit(hi.limits.main);
-			FixLimit(hi.limits.extra);
-			FixLimit(hi.limits.side);
-			// Domain and Genesys (MASQPro): official cards only.
-			if(info.banlist != nullptr && (info.banlist->IsGenesys() || info.banlist->IsDomain()))
-				hi.allowed = YGOPro::OfficialCardsOnly(hi.allowed);
-			// Genesys rule (MASQPro): original field layout without Pendulum
-			// Zones or Extra Monster Zones, and no Link or Pendulum Monsters,
-			// whatever rule the host picked.
-			if(info.banlist != nullptr && info.banlist->IsGenesys())
-			{
-				constexpr uint32_t DUEL_PZONE = 0x800;
-				constexpr uint32_t DUEL_SEPARATE_PZONE = 0x1000;
-				constexpr uint32_t DUEL_EMZONE = 0x2000;
-				constexpr int32_t TYPE_PENDULUM = 0x1000000;
-				constexpr int32_t TYPE_LINK = 0x4000000;
-				hi.duelFlagsLow &= ~(DUEL_PZONE | DUEL_SEPARATE_PZONE | DUEL_EMZONE);
-				hi.forb |= TYPE_PENDULUM | TYPE_LINK;
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_MULTIPLAYER_UNAVAILABLE);
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
+				return Status::STATUS_ERROR;
 			}
-			// Domain format (MASQPro) follows the banlist only: a Domain list
-			// forces the Domain rule (Master Rule 5 with the Deck Master Zone,
-			// 1 vs 1, its deck sizes, no extra rules), any other list or no
-			// list clears it.
-			{
-				constexpr uint64_t DUEL_MODE_MR5 = 0x2E800U;
-				constexpr uint64_t DUEL_TCG_SEGOC_NONPUBLIC = 0x100000000U;
-				constexpr uint64_t DUEL_DOMAIN = 0x2000000000U;
-				constexpr uint64_t DUEL_MODE_DOMAIN = DUEL_MODE_MR5 | DUEL_DOMAIN;
-				constexpr int32_t DUEL_MODE_DOMAIN_FORB = 0;
-				constexpr auto High = [](uint64_t flags) constexpr
-				{
-					return static_cast<uint32_t>(flags >> 32U);
-				};
-				if(info.banlist != nullptr && info.banlist->IsDomain())
-				{
-					// Only the TCG chain building option is kept.
-					const uint32_t tcg = hi.duelFlagsHigh & High(DUEL_TCG_SEGOC_NONPUBLIC);
-					hi.duelFlagsLow = static_cast<uint32_t>(DUEL_MODE_DOMAIN);
-					hi.duelFlagsHigh = High(DUEL_MODE_DOMAIN) | tcg;
-					hi.forb = DUEL_MODE_DOMAIN_FORB;
-					hi.t0Count = 1;
-					hi.t1Count = 1;
-					hi.extraRules = 0U;
-					hi.limits.main = {60U, 60U};
-					hi.limits.extra = {0U, 15U};
-					hi.limits.side = {0U, 0U};
-					// 3-4 players, every one for themselves: single duels.
-					if(multiplayer)
-					{
-						const auto HasScript = [&](std::string_view name)
-						{
-							return roomHosting.svc.scriptProvider.ScriptFromFilePath(name) != nullptr;
-						};
-						if(!HasScript("seats.lua") || !HasScript("seat_rules.lua"))
-						{
-							PushToWriteQueue(PrebuiltMsgId::PREBUILT_MULTIPLAYER_UNAVAILABLE);
-							PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
-							return Status::STATUS_ERROR;
-						}
-						hi.duelFlagsHigh |= High(YGOPro::HostInfo::DUEL_MULTIPLAYER);
-						hi.t0Count = players;
-						hi.t1Count = 0;
-						hi.bestOf = 1;
-					}
-				}
-				else
-				{
-					hi.duelFlagsHigh &= ~High(DUEL_DOMAIN | YGOPro::HostInfo::DUEL_MULTIPLAYER);
-					if(multiplayer)
-						hi.t0Count = hi.t1Count = 1;
-				}
-			}
-			// Remove Relay flag if its 1v1.
-			constexpr uint32_t DUEL_RELAY = 0x80;
-			bool isRelay = (hi.duelFlagsLow & DUEL_RELAY) != 0U;
-			if(isRelay && hi.t0Count == 1U && hi.t1Count == 1U)
-			{
-				isRelay = false;
-				hi.duelFlagsLow &= ~DUEL_RELAY;
-			}
-			// Deduce LP if its set to 0.
-			if(hi.startingLP == 0U)
-			{
-				if((hi.t0Count == 1U && hi.t1Count == 1U) || isRelay || hi.IsMultiplayer())
-				{
-					hi.startingLP = 8000U;
-				}
-				else // Tag mode.
-				{
-					hi.startingLP = std::max(hi.t0Count, hi.t1Count) * 8000U;
-				}
-			}
-			// Add flag that client should be setting.
-			// NOLINTNEXTLINE: DUEL_PSEUDO_SHUFFLE
-			hi.duelFlagsLow |= (!hi.dontShuffleDeck) ? 0x0 : 0x10;
 			// Let the lobby make the room so we can list it later.
 			auto room = roomHosting.lobby.MakeRoom(info);
 			// Add the client to the newly created room.
@@ -348,6 +242,24 @@ private:
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_MULTIPLAYER_OLD_CLIENT);
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
 				return Status::STATUS_ERROR;
+			}
+			if(auto* match = room->GetMatch(); match != nullptr)
+			{
+				const auto seat = match->TakeSeat(Utf16BufferToStr(p->pass));
+				if(!seat)
+				{
+					PushToWriteQueue(PrebuiltMsgId::PREBUILT_ROOM_WRONG_PASS);
+					return Status::STATUS_ERROR;
+				}
+				name = match->Name(*seat);
+				std::make_shared<Room::Client>(
+					roomHosting.lobby,
+					std::move(room),
+					std::move(socket),
+					std::move(ip),
+					std::move(name),
+					Room::Client::PosType{*seat, uint8_t(0U)})->Start();
+				return Status::STATUS_MOVED;
 			}
 			if(!room->CheckPassword(Utf16BufferToStr(p->pass)))
 			{

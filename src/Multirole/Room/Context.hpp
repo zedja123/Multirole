@@ -30,6 +30,7 @@ class RoomLogger;
 namespace Room
 {
 
+class Match;
 class TimerAggregator;
 
 class Context : public STOCMsgFactory
@@ -46,6 +47,7 @@ public:
 		YGOPro::HostInfo hostInfo;
 		bool isPrivate;
 		const std::string& notes;
+		Match* match; // nullptr if it is not one.
 	};
 
 	struct DuelFinishReason
@@ -77,6 +79,7 @@ public:
 	StateOpt operator()(State::ChoosingTurn& s, const Event::ChooseTurn& e) noexcept;
 	StateOpt operator()(State::ChoosingTurn&, const Event::ConnectionLost& e) noexcept;
 	StateOpt operator()(State::ChoosingTurn&, const Event::Join& e) noexcept;
+	StateOpt operator()(State::ChoosingTurn& s, const Event::TimerExpired& e) noexcept;
 	// State/Closing.cpp
 	StateOpt operator()(State::Closing&) noexcept;
 	StateOpt operator()(State::Closing&, const Event::Join& e) noexcept;
@@ -97,11 +100,13 @@ public:
 	StateOpt operator()(State::RockPaperScissor& s, const Event::ChooseRPS& e) noexcept;
 	StateOpt operator()(State::RockPaperScissor&, const Event::ConnectionLost& e) noexcept;
 	StateOpt operator()(State::RockPaperScissor&, const Event::Join& e) noexcept;
+	StateOpt operator()(State::RockPaperScissor& s, const Event::TimerExpired& e) noexcept;
 	// State/Sidedecking.cpp
 	StateOpt operator()(State::Sidedecking&) noexcept;
 	StateOpt operator()(State::Sidedecking&, const Event::ConnectionLost& e) noexcept;
 	StateOpt operator()(State::Sidedecking& s, const Event::UpdateDeck& e) noexcept;
 	StateOpt operator()(State::Sidedecking&, const Event::Join& e) noexcept;
+	StateOpt operator()(State::Sidedecking& s, const Event::TimerExpired& e) noexcept;
 	// State/Waiting.cpp
 	StateOpt operator()(State::Waiting&, const Event::Close&) noexcept;
 	StateOpt operator()(State::Waiting& s, const Event::ConnectionLost& e) noexcept;
@@ -111,6 +116,7 @@ public:
 	StateOpt operator()(State::Waiting&, const Event::Ready& e) noexcept;
 	StateOpt operator()(State::Waiting& s, const Event::TryKick& e) noexcept;
 	StateOpt operator()(State::Waiting& s, const Event::TryStart& e) noexcept;
+	StateOpt operator()(State::Waiting&, const Event::TimerExpired& e) noexcept;
 	StateOpt operator()(State::Waiting&, const Event::UpdateDeck& e) noexcept;
 
 	// Chat handling is the same for all states.
@@ -138,6 +144,7 @@ private:
 	// Creation options and resources.
 	Service& svc;
 	TimerAggregator& tagg;
+	Match* const match;
 	const uint32_t id;
 	const YGOPro::BanlistPtr banlist;
 	const YGOPro::HostInfo hostInfo;
@@ -165,6 +172,11 @@ private:
 	std::vector<uint8_t> seatTeams;
 	// Domain with 3-4 players: names of those who disconnected mid-duel.
 	std::map<Client::PosType, std::string> goneNames;
+	// In a match: until when both have to be ready, how many duels the core
+	// did not finish, and who chose the turn last.
+	std::optional<std::chrono::system_clock::time_point> readyLimit;
+	int crashes{};
+	Client* lastTurnChooser{};
 
 	// Get if tiebreaker mode is enabled (match last until there is a winner).
 	bool IsTiebreaking() const noexcept;
@@ -215,7 +227,16 @@ private:
 	// Check if a given deck is valid on the current room options.
 	std::unique_ptr<YGOPro::STOCMsg> CheckDeck(const YGOPro::Deck& deck) const noexcept;
 
+	// Whether the time that a match gave its players really is over: the event
+	// may have been on its way while the time was set again.
+	bool IsRoomTimeOver(const Event::TimerExpired& e) const noexcept;
+
+	// In a match, someone left: the other one wins.
+	void ReportConnectionLost(const Client& client) noexcept;
+
 	/*** STATE SPECIFIC FUNCTIONS ***/
+	// State/ChoosingTurn.cpp
+	StateVariant StartDuel(bool team1GoesFirst) noexcept;
 	// State/Dueling.cpp
 	State::Dueling MakeDueling(const std::array<uint8_t, 2U>& currentPos) const;
 	// Domain with 3-4 players: draws the seats and who goes first.
@@ -230,12 +251,16 @@ private:
 		std::string_view name) noexcept;
 	std::optional<DuelFinishReason> Process(State::Dueling& s) noexcept;
 	StateVariant Finish(State::Dueling& s, const DuelFinishReason& dfr) noexcept;
+	StateVariant FinishInMatch(State::Dueling& s, const DuelFinishReason& dfr) noexcept;
 	static const YGOPro::STOCMsg& SaveToSpectatorCache(
 		State::Dueling& s,
 		YGOPro::STOCMsg&& msg) noexcept;
 	// State/RockPaperScissor.cpp
 	void SendRPS() noexcept;
+	StateVariant ResolveRPS(const State::RockPaperScissor& s) noexcept;
 	// State/Waiting.cpp
+	void JoinMatch(Client& client) noexcept;
+	void WaitForMatchPlayers() noexcept;
 	bool TryEmplaceDuelist(Client& client, Client::PosType hint = {}) noexcept;
 };
 

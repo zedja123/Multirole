@@ -15,6 +15,10 @@ using AsioTimer = boost::asio::system_timer;
 class TimerAggregator final
 {
 public:
+	// Not of a team: time to come, choose or side deck in a match. A match has
+	// two teams, so that it is never the one of a team too.
+	static constexpr uint8_t ROOM_TIMER = 2U;
+
 	TimerAggregator(Instance& room);
 
 	// Cancels one timer's asynchronous operations that were set by

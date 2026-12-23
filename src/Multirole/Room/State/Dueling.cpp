@@ -4,6 +4,7 @@
 
 #include <fmt/format.h>
 
+#include "../Match.hpp"
 #include "../TimerAggregator.hpp"
 #include "../../I18N.hpp"
 #include "../../Core/IWrapper.hpp"
@@ -411,6 +412,8 @@ StateOpt Context::operator()(State::Dueling& s, const Event::TimerExpired& e) no
 			return Finish(s, *dfrOpt);
 		return std::nullopt;
 	}
+	if(e.team > 1U)
+		return std::nullopt; // Not the time of a player.
 	uint8_t winner = 1U - e.team;
 	return Finish(s, DuelFinishReason{Reason::REASON_TIMED_OUT, winner});
 }
@@ -863,6 +866,15 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 		SendToAll(MakeDuelEnd());
 		return State::Closing{};
 	}
+	if(match != nullptr)
+	{
+		if(dfr.reason == Reason::REASON_CORE_CRASHED)
+			SendToAll(MakeChat(CHAT_MSG_TYPE_ERROR, I18N::CLIENT_ROOM_CORE_EXCEPT));
+		if(dfr.reason != Reason::REASON_DUEL_WON)
+			SendWinMsg(WinReason(dfr.reason));
+		SendReplay();
+		return FinishInMatch(s, dfr);
+	}
 	auto* turnDecider = [&]() -> Client*
 	{
 		if(dfr.winner != DRAW)
@@ -925,6 +937,58 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 		return State::Closing{};
 	}
 	}
+}
+
+StateVariant Context::FinishInMatch(State::Dueling& s, const DuelFinishReason& dfr) noexcept
+{
+	using Reason = DuelFinishReason::Reason;
+	constexpr int MAX_CRASHES = 2;
+	constexpr int EXTRA_DUELS = 2; // Draws that a match can have, more or less.
+	const auto reason = [&]()
+	{
+		switch(dfr.reason)
+		{
+		case Reason::REASON_DUEL_WON: return "won";
+		case Reason::REASON_SURRENDERED: return "surrendered";
+		case Reason::REASON_TIMED_OUT: return "timed_out";
+		case Reason::REASON_WRONG_RESPONSE: return "wrong_response";
+		case Reason::REASON_CONNECTION_LOST: return "connection_lost";
+		default: return "core_crashed";
+		}
+	}();
+	const auto winner = dfr.winner != DRAW ? std::optional<uint8_t>(dfr.winner) : std::nullopt;
+	match->AddDuel(winner, reason, s.replayId, s.turnCounter);
+	auto End = [&](Match::End end, std::optional<uint8_t> matchWinner) -> StateVariant
+	{
+		match->Finish(end, matchWinner);
+		SendToAll(MakeDuelEnd());
+		return State::Closing{};
+	};
+	if(dfr.reason == Reason::REASON_CONNECTION_LOST)
+		return End(Match::End::CONNECTION_LOST, winner);
+	if(dfr.reason == Reason::REASON_CORE_CRASHED)
+	{
+		if(++crashes >= MAX_CRASHES)
+			return End(Match::End::CORE_CRASHED, std::nullopt);
+		// The same duel again, as it was.
+		SendToAll(MakeDuelStart());
+		return State::ChoosingTurn{lastTurnChooser};
+	}
+	duelsHad++;
+	if(winner)
+		wins[*winner] += s.matchKillReason.has_value() ? neededWins : 1;
+	if(winner && wins[*winner] >= neededWins)
+		return End(Match::End::DUELS, winner);
+	const int maxDuels = hostInfo.bestOf <= 1 ? 1 : hostInfo.bestOf + EXTRA_DUELS;
+	if(duelsHad >= maxDuels)
+	{
+		if(wins[0U] == wins[1U])
+			return End(Match::End::DUELS, std::nullopt);
+		return End(Match::End::DUELS, static_cast<uint8_t>(wins[1U] > wins[0U]));
+	}
+	// The loser chooses. After a draw, the same player as before.
+	auto* const chooser = winner ? duelists[{static_cast<uint8_t>(1U - *winner), uint8_t(0U)}] : lastTurnChooser;
+	return State::Sidedecking{chooser, {}};
 }
 
 const YGOPro::STOCMsg& Context::SaveToSpectatorCache(

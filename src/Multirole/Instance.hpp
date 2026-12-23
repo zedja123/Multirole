@@ -1,6 +1,7 @@
 #ifndef SERVERINSTANCE_HPP
 #define SERVERINSTANCE_HPP
 #include <map>
+#include <optional>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
@@ -8,8 +9,10 @@
 
 #include "GitRepo.hpp"
 #include "Lobby.hpp"
+#include "MatchReports.hpp"
 #include "Service.hpp"
 #include "Endpoint/LobbyListing.hpp"
+#include "Endpoint/MatchApi.hpp"
 #include "Endpoint/RoomHosting.hpp"
 #include "Service/BanlistProvider.hpp"
 #include "Service/CoreProvider.hpp"
@@ -38,9 +41,11 @@ private:
 	Service::ReplayManager replayManager;
 	Service::ScriptProvider scriptProvider;
 	Service service;
+	std::optional<MatchReports> matchReports; // Must outlive the rooms.
 	Lobby lobby;
 	Endpoint::LobbyListing lobbyListing;
 	Endpoint::RoomHosting roomHosting;
+	std::optional<Endpoint::MatchApi> matchApi;
 	boost::asio::signal_set signalSet;
 	std::map<std::string, GitRepo> repos;
 

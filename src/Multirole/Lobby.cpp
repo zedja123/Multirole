@@ -103,6 +103,12 @@ void Lobby::CollectRooms(const std::function<void(const RoomProps&)>& f)
 	{
 		if(auto room = slot.second.lock(); room)
 		{
+			// Only its two players can enter.
+			if(room->GetMatch() != nullptr)
+			{
+				id++;
+				continue;
+			}
 			props.id = id;
 			auto& r = *room;
 			props.hostInfo = &r.HostInfo();
