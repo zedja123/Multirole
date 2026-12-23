@@ -54,13 +54,14 @@ the duel has one minute to come back.
 
 ## Rules
 
-- Three rankings, in `src/rankings.ts`. Each has its own queue, ratings and ladder, and an account can play in all of them:
+- Four rankings, in `src/rankings.ts`. Each has its own queue, ratings and ladder, and an account can play in all of them:
 
   | Id | Cards | Ban list |
   |---|---|---|
   | `tcg` | TCG | the current TCG list |
   | `ocg` | OCG | the current OCG list |
   | `custom` | TCG, OCG and custom | `Ranked` of ZedjaCustomCards: the current list of the World Championship, with the limits of custom cards |
+  | `genesys` | TCG, no Link or Pendulum Monsters | `Genesys` of ZedjaCustomCards: the current points of Konami, up to 100 in a deck |
 
 - The lists change by themselves: Multirole looks for new ones every 10 minutes (`updateMinutes` in its config).
 - A player can look for a match in several rankings at once. Of the ones that both players chose, the one with the closest

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A challenge from Discord to its result: the bot, the service (service/) and a running server together.
 
-  challenge_test.py <multirole build dir> <libocgcore.so> <CardScripts dir> [<LFLists dir>]
+  challenge_test.py <multirole build dir> <libocgcore.so> <CardScripts dir> [<LFListsZedja dir> <ZedjaCustomCards/lflists dir>]
 
-With the last one it uses the real ban lists, to see that every format still finds its own.
+With the last two it uses the real ban lists, to see that every format still finds its own.
 
 Needs node, and `npm ci` in service/. Discord is the stand-in of the tests of the bot.
 """
@@ -56,8 +56,9 @@ def main():
 	work = Path(tempfile.mkdtemp(prefix="challenge_test."))
 	repos = mt.make_repos(work, core, scripts)
 	if lists:
-		for f in Path(lists[0]).glob("*.lflist.conf"):
-			shutil.copy(f, repos["banlists"])
+		for folder in lists:
+			for f in Path(folder).glob("*.lflist.conf"):
+				shutil.copy(f, repos["banlists"])
 	else:
 		(repos["banlists"] / "formats.lflist.conf").write_text(LISTS)
 	for c in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "t"]):

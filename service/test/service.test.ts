@@ -145,6 +145,7 @@ test("a new player signs in, and the key works after a restart", async () => {
       { id: "tcg", name: "TCG", ...nothing },
       { id: "ocg", name: "OCG", ...nothing },
       { id: "custom", name: "TCG + OCG + Custom", ...nothing },
+      { id: "genesys", name: "Genesys", ...nothing },
     ],
   });
   assert.equal((await api("GET", "/v1/me", "nonsense")).status, 401);
