@@ -66,7 +66,7 @@ start_server() {
 	running && { echo "The $1 server is already running."; return 0; }
 	local image
 	image=$(<"$DIR/image")
-	mkdir -p "$DIR"/{replays,room-logs,sync}
+	mkdir -p "$DIR"/{replays,room-logs,sync,matches}
 	[[ -f $DIR/config.json ]] || docker run --rm "$image" cat config.json >"$DIR/config.json"
 	if exists; then docker rm -f "$NAME" >/dev/null; fi
 	local extra=()
@@ -82,6 +82,7 @@ start_server() {
 		-v "$DIR/replays:/multirole/replays" \
 		-v "$DIR/room-logs:/multirole/room-logs" \
 		-v "$DIR/sync:/multirole/sync" \
+		-v "$DIR/matches:/multirole/matches" \
 		"${extra[@]}" \
 		"$image" >/dev/null
 	# The first start downloads the cards.
@@ -292,7 +293,7 @@ backup() {
 				failed+=" $name"
 			fi
 		fi
-		for file in config.json image previous replays; do
+		for file in config.json image previous replays matches; do
 			if [[ -e $ROOT/$name/$file ]]; then paths+=("$name/$file"); fi
 		done
 	done

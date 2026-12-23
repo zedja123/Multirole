@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
-import { BackendError, type BotBackend, type ChallengeResult, type Profile } from "../../src/bot-backend.ts";
+import { BackendError, type BotBackend, type ChallengeResult, type PublicProfile } from "../../src/bot-backend.ts";
 import { serverInviteUrl, startBot, type Bot } from "../../src/bot/bot.ts";
 import { buttonId, parseButtonId } from "../../src/bot/challenge.ts";
 import { formats } from "../../src/bot/formats.ts";
@@ -14,7 +14,7 @@ const NO_ACCOUNT = "100000000000000004";
 const A_BOT = "100000000000000009";
 const EPHEMERAL = 64;
 
-const player = (name: string, ladderPosition: number | null = null): Profile => ({
+const player = (name: string, ladderPosition: number | null = null): PublicProfile => ({
 	name,
 	rating: 1510,
 	wins: 7,
@@ -26,7 +26,7 @@ const player = (name: string, ladderPosition: number | null = null): Profile => 
 class FakeBackend implements BotBackend {
 	signInUrl = "https://example.org/sign-in";
 	downloadUrl = "https://example.org/download";
-	profiles: Record<string, Profile> = { [ANA]: player("Ana*", 2), [BRUNO]: player("Bruno"), [CARLA]: player("Carla") };
+	profiles: Record<string, PublicProfile> = { [ANA]: player("Ana*", 2), [BRUNO]: player("Bruno"), [CARLA]: player("Carla") };
 	requests: Parameters<BotBackend["createChallengeRoom"]>[0][] = [];
 	error: Error | null = null;
 	delay = 0;
