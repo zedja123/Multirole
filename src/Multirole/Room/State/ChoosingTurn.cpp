@@ -1,5 +1,7 @@
 #include "../Context.hpp"
 
+#include "../Match.hpp"
+#include "../TimerAggregator.hpp"
 #include "../../YGOPro/Constants.hpp"
 
 namespace Ignis::Multirole::Room
@@ -8,6 +10,9 @@ namespace Ignis::Multirole::Room
 StateOpt Context::operator()(State::ChoosingTurn& s) noexcept
 {
 	s.turnChooser->Send(MakeAskIfGoingFirst());
+	lastTurnChooser = s.turnChooser;
+	if(match != nullptr)
+		tagg.ExpiresAfter(TimerAggregator::ROOM_TIMER, Match::CHOICE_TIME);
 	return std::nullopt;
 }
 
@@ -15,9 +20,23 @@ StateOpt Context::operator()(State::ChoosingTurn& s, const Event::ChooseTurn& e)
 {
 	if(s.turnChooser != &e.client)
 		return std::nullopt;
-	isTeam1GoingFirst = static_cast<uint8_t>(
+	return StartDuel(
 		(e.client.Position().first == 0U && !e.goingFirst) ||
 		(e.client.Position().first == 1U && e.goingFirst));
+}
+
+StateOpt Context::operator()(State::ChoosingTurn& /*unused*/, const Event::TimerExpired& e) noexcept
+{
+	if(!IsRoomTimeOver(e))
+		return std::nullopt;
+	return StartDuel((rng() & 1U) != 0U);
+}
+
+StateVariant Context::StartDuel(bool team1GoesFirst) noexcept
+{
+	if(match != nullptr)
+		tagg.Cancel(TimerAggregator::ROOM_TIMER);
+	isTeam1GoingFirst = static_cast<uint8_t>(team1GoesFirst);
 	auto DecidePlayerOrder = [&]() -> decltype(State::Dueling::currentPos)
 	{
 		if((hostInfo.duelFlagsLow & DUEL_RELAY) == 0U)
@@ -44,6 +63,7 @@ StateOpt Context::operator()(State::ChoosingTurn& /*unused*/, const Event::Conne
 		return std::nullopt;
 	}
 	uint8_t winner = 1U - GetSwappedTeam(p.first);
+	ReportConnectionLost(e.client);
 	SendToAll(MakeGameMsg({MSG_WIN, winner, WIN_REASON_CONNECTION_LOST}));
 	SendToAll(MakeDuelEnd());
 	return State::Closing{};

@@ -2,6 +2,9 @@
 
 #include <algorithm> // std::max
 
+#include "../Match.hpp"
+#include "../TimerAggregator.hpp"
+#include "../../I18N.hpp"
 #include "../../YGOPro/CardDatabase.hpp"
 #include "../../YGOPro/Constants.hpp"
 
@@ -14,7 +17,34 @@ StateOpt Context::operator()(State::Sidedecking& /*unused*/) noexcept
 	SendToTeam(0U, msg);
 	SendToTeam(1U, msg);
 	SendToSpectators(MakeSidedeckWait());
+	if(match != nullptr)
+	{
+		SendToAll(MakeChat(CHAT_MSG_TYPE_INFO, I18N::CLIENT_MATCH_SIDE_DECK_TIME));
+		tagg.ExpiresAfter(TimerAggregator::ROOM_TIMER, Match::SIDE_DECK_TIME);
+	}
 	return std::nullopt;
+}
+
+StateOpt Context::operator()(State::Sidedecking& s, const Event::TimerExpired& e) noexcept
+{
+	if(!IsRoomTimeOver(e))
+		return std::nullopt;
+	std::array<bool, 2U> done{};
+	for(const auto& kv : duelists)
+		done[kv.first.first] = s.sidedecked.count(kv.second) != 0U;
+	// Whoever is late loses. If both are, the duels already played count.
+	std::optional<uint8_t> winner;
+	if(done[0U] != done[1U])
+		winner = done[1U];
+	else if(wins[0U] != wins[1U])
+		winner = wins[1U] > wins[0U];
+	match->Finish(Match::End::SIDE_DECK_TIMEOUT, winner);
+	SendToAll(MakeDuelStart());
+	SendToAll(MakeChat(CHAT_MSG_TYPE_INFO, I18N::CLIENT_MATCH_SIDE_DECK_TIMEOUT));
+	if(winner)
+		SendToAll(MakeGameMsg({MSG_WIN, GetSwappedTeam(*winner), WIN_REASON_TIMED_OUT}));
+	SendToAll(MakeDuelEnd());
+	return State::Closing{};
 }
 
 StateOpt Context::operator()(State::Sidedecking& /*unused*/, const Event::ConnectionLost& e) noexcept
@@ -27,6 +57,7 @@ StateOpt Context::operator()(State::Sidedecking& /*unused*/, const Event::Connec
 	}
 	SendToAll(MakeDuelStart());
 	uint8_t winner = 1U - GetSwappedTeam(p.first);
+	ReportConnectionLost(e.client);
 	SendToAll(MakeGameMsg({MSG_WIN, winner, WIN_REASON_CONNECTION_LOST}));
 	SendToAll(MakeDuelEnd());
 	return State::Closing{};

@@ -2,6 +2,7 @@
 
 #include <csignal>
 #include <cstdlib> // Exit flags
+#include <fstream>
 #include <thread>
 
 #include <boost/asio/dispatch.hpp>
@@ -9,6 +10,7 @@
 #include <boost/json/value.hpp>
 
 #define LOG_INFO(...) logHandler.Log(ServiceType::MULTIROLE, Level::INFO, __VA_ARGS__)
+#define LOG_ERROR(...) logHandler.Log(ServiceType::MULTIROLE, Level::ERROR, __VA_ARGS__)
 #include "I18N.hpp"
 
 namespace Ignis::Multirole
@@ -91,6 +93,27 @@ Instance::Instance(const boost::json::value& cfg) :
 	RegRepos(scriptProvider, cfg.at("scriptProvider"));
 	RegRepos(banlistProvider, cfg.at("banlistProvider"));
 	RegRepos(coreProvider, cfg.at("coreProvider"));
+	// Matches asked by the match service (MASQPro), off unless it is configured.
+	if(const auto* v = cfg.as_object().if_contains("matchApi"); v != nullptr)
+	{
+		constexpr std::size_t MIN_KEY = 32U;
+		std::ifstream f(v->at("keyFile").as_string().data());
+		std::string key;
+		f >> key;
+		// The other rooms don't need it.
+		if(key.size() < MIN_KEY)
+		{
+			LOG_ERROR(I18N::MULTIROLE_MATCH_API_KEY);
+		}
+		else
+		{
+			const std::string address(v->at("address").as_string());
+			const auto port = v->at("port").to_number<unsigned short>();
+			matchReports.emplace(v->at("path").as_string().data());
+			matchApi.emplace(lIoCtx, service, lobby, *matchReports, address, port, std::move(key));
+			LOG_INFO(I18N::MULTIROLE_MATCH_API, address, port);
+		}
+	}
 	// Register signal
 	LOG_INFO(I18N::MULTIROLE_SETUP_SIGNAL);
 	signalSet.add(SIGTERM);
@@ -125,6 +148,8 @@ void Instance::Stop() noexcept
 	repos.clear(); // Closes repositories (so other process can acquire locks)
 	lobbyListing.Stop();
 	roomHosting.Stop();
+	if(matchApi)
+		matchApi->Stop();
 	if(const std::size_t remainingRooms = lobby.Close(); remainingRooms > 0U)
 		LOG_INFO(I18N::MULTIROLE_REMAINING_ROOMS, remainingRooms);
 }

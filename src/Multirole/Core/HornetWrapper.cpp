@@ -98,6 +98,13 @@ HornetWrapper::~HornetWrapper()
 	// 3. Hornet is unresponsive.
 	//  a. It can become responsive at any point.
 	//  b. It could perform callback operation at any point.
+	if(!Process::IsRunning(proc))
+	{
+		// If it died while it was waiting, the CV can't be used, not even
+		// destroyed: both can wait for Hornet forever. The memory is freed.
+		ipc::shared_memory_object::remove(shmName.data());
+		return;
+	}
 	try
 	{
 		constexpr auto EXIT = Hornet::Action::EXIT;
@@ -340,6 +347,9 @@ void HornetWrapper::NotifyAndWait(Hornet::Action act)
 		// Atomically perform action and fetch next one, if any.
 		{
 			std::size_t waitCount = 0U;
+			// See the destructor.
+			if(!Process::IsRunning(proc))
+				throw Core::Exception(I18N::HWRAPPER_EXCEPT_PROC_CRASHED);
 			Hornet::LockType lock(hss->mtx);
 			hss->act = act;
 			hss->cv.notify_one();

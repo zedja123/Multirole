@@ -16,7 +16,8 @@ Client::Client(
 	std::shared_ptr<Instance> r,
 	boost::asio::ip::tcp::socket socket,
 	std::string ip,
-	std::string name) noexcept
+	std::string name,
+	PosType position) noexcept
 	:
 	lobby(lobby),
 	room(std::move(r)),
@@ -26,7 +27,7 @@ Client::Client(
 	name(std::move(name)),
 	connectionLost(false),
 	disconnecting(false),
-	position(POSITION_SPECTATOR),
+	position(position),
 	ready(false),
 	originalDeck(std::make_unique<YGOPro::Deck>())
 {

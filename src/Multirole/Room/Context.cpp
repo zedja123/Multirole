@@ -3,6 +3,8 @@
 #include <algorithm> // std::find
 
 #include "DeckCheck.hpp"
+#include "Match.hpp"
+#include "TimerAggregator.hpp"
 #include "../I18N.hpp"
 #include "../STOCMsgFactory.hpp"
 #include "../Service/DataProvider.hpp"
@@ -20,6 +22,7 @@ Context::Context(CreateInfo&& info) noexcept
 	STOCMsgFactory(info.hostInfo.IsMultiplayer() ? 1 : info.hostInfo.t0Count),
 	svc(info.svc),
 	tagg(info.tagg),
+	match(info.match),
 	id(info.id),
 	banlist(std::move(info.banlist)),
 	hostInfo(info.hostInfo),
@@ -78,6 +81,18 @@ bool Context::IsTiebreaking() const noexcept
 {
 	// FIXME: Actually read hostInfo when client is updated to handle it.
 	return true;
+}
+
+bool Context::IsRoomTimeOver(const Event::TimerExpired& e) const noexcept
+{
+	return match != nullptr && e.team == TimerAggregator::ROOM_TIMER &&
+		std::chrono::system_clock::now() >= tagg.Expiry(e.team);
+}
+
+void Context::ReportConnectionLost(const Client& client) noexcept
+{
+	if(match != nullptr)
+		match->Finish(Match::End::CONNECTION_LOST, static_cast<uint8_t>(1U - client.Position().first));
 }
 
 uint8_t Context::GetSwappedTeam(uint8_t team) const noexcept
@@ -429,6 +444,8 @@ std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck) co
 		const auto& ced = cdb->ExtraFromCode(code);
 		if(const auto error = DeckCheck::ScopeError(ced.scope, hostInfo.allowed); error)
 			return MakeErrorPtr(*error, code);
+		if(match != nullptr && !match->AllowsPrerelease() && (ced.scope & SCOPE_PRERELEASE) != 0U)
+			return MakeErrorPtr(CARD_UNOFFICIAL, code);
 		if((banlist != nullptr) && CheckBanlist(code, totalCount, *banlist))
 			return MakeErrorPtr(CARD_BANLISTED, code);
 	}

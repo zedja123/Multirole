@@ -1,7 +1,11 @@
 #include "../Context.hpp"
 
+#include <algorithm>
+
 #include <fmt/format.h>
 
+#include "../Match.hpp"
+#include "../TimerAggregator.hpp"
 #include "../../I18N.hpp"
 #include "../../Service/LogHandler.hpp"
 #include "../../YGOPro/Constants.hpp"
@@ -25,6 +29,11 @@ StateOpt Context::operator()(State::Waiting& s, const Event::ConnectionLost& e) 
 			duelists.erase(p);
 		}
 		SendToAll(MakePlayerChange(e.client, PCHANGE_TYPE_LEAVE));
+		if(match != nullptr)
+		{
+			match->LeaveSeat(p.first);
+			WaitForMatchPlayers();
+		}
 	}
 	else
 	{
@@ -36,6 +45,11 @@ StateOpt Context::operator()(State::Waiting& s, const Event::ConnectionLost& e) 
 
 StateOpt Context::operator()(State::Waiting& s, const Event::Join& e) noexcept
 {
+	if(match != nullptr)
+	{
+		JoinMatch(e.client);
+		return std::nullopt;
+	}
 	if(s.host == nullptr)
 	{
 		using namespace YGOPro;
@@ -73,6 +87,8 @@ StateOpt Context::operator()(State::Waiting& s, const Event::Join& e) noexcept
 
 StateOpt Context::operator()(State::Waiting& s, const Event::ToDuelist& e) noexcept
 {
+	if(match != nullptr)
+		return std::nullopt;
 	const auto p = e.client.Position();
 	std::scoped_lock lock(mDuelists);
 	if(p == Client::POSITION_SPECTATOR)
@@ -108,6 +124,8 @@ StateOpt Context::operator()(State::Waiting& s, const Event::ToDuelist& e) noexc
 
 StateOpt Context::operator()(State::Waiting& s, const Event::ToObserver& e) noexcept
 {
+	if(match != nullptr)
+		return std::nullopt;
 	const auto p = e.client.Position();
 	if(p == Client::POSITION_SPECTATOR)
 		return std::nullopt;
@@ -141,7 +159,34 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::Ready& e) 
 	}
 	e.client.SetReady(value);
 	SendToAll(MakePlayerChange(e.client));
-	return std::nullopt;
+	if(match == nullptr || duelists.size() != Match::PLAYERS)
+		return std::nullopt;
+	// A match has no host: it starts when both are ready.
+	for(const auto& kv : duelists)
+		if(!kv.second->Ready())
+			return std::nullopt;
+	for(const auto& kv : duelists)
+		match->AddDeck(*kv.second->OriginalDeck());
+	isStarted = true;
+	SendToAll(MakeDuelStart());
+	return State::RockPaperScissor{};
+}
+
+StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::TimerExpired& e) noexcept
+{
+	if(!IsRoomTimeOver(e))
+		return std::nullopt;
+	std::array<bool, Match::PLAYERS> absent{};
+	for(uint8_t seat = 0U; seat < Match::PLAYERS; seat++)
+	{
+		const auto it = duelists.find({seat, uint8_t(0U)});
+		// Who came is not to blame for not being ready if the other did not.
+		absent[seat] = it == duelists.end() ||
+			(duelists.size() == Match::PLAYERS && !it->second->Ready());
+	}
+	match->Finish(Match::End::NOT_READY, std::nullopt, absent);
+	SendToAll(MakeChat(CHAT_MSG_TYPE_ERROR, I18N::CLIENT_MATCH_NOT_READY));
+	return State::Closing{};
 }
 
 StateOpt Context::operator()(State::Waiting& s, const Event::TryKick& e) noexcept
@@ -168,6 +213,8 @@ StateOpt Context::operator()(State::Waiting& s, const Event::TryKick& e) noexcep
 		duelists.erase(p);
 	}
 	SendToAll(MakePlayerChange(*kicked, PCHANGE_TYPE_LEAVE));
+	// Someone else may have their place when the connection ends.
+	kicked->SetPosition(Client::POSITION_SPECTATOR);
 	const auto kickedStr = fmt::format(I18N::CLIENT_ROOM_KICKED, kicked->Name());
 	SendToAll(MakeChat(CHAT_MSG_TYPE_INFO, kickedStr));
 	return std::nullopt;
@@ -259,6 +306,36 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::UpdateDeck
 }
 
 // private
+
+void Context::JoinMatch(Client& client) noexcept
+{
+	client.Send(joinMsg);
+	{
+		// The seat comes with the ticket.
+		std::scoped_lock lock(mDuelists);
+		duelists.insert_or_assign(client.Position(), &client);
+	}
+	SendToAll(MakePlayerEnter(client));
+	SendToAll(MakePlayerChange(client));
+	client.Send(MakeTypeChange(client, false));
+	SendDuelistsInfo(client);
+	WaitForMatchPlayers();
+}
+
+void Context::WaitForMatchPlayers() noexcept
+{
+	using namespace std::chrono;
+	const bool full = duelists.size() == Match::PLAYERS;
+	if(full && !readyLimit)
+		readyLimit = system_clock::now() + Match::READY_TIME;
+	if(!readyLimit)
+		return; // The other one can still come, see Instance::Hold.
+	// Who leaves has some time to come back, but the limit does not change.
+	auto left = duration_cast<milliseconds>(*readyLimit - system_clock::now());
+	if(!full)
+		left = std::min<milliseconds>(left, Match::RETURN_TIME);
+	tagg.ExpiresAfter(TimerAggregator::ROOM_TIMER, std::max(left, milliseconds(1)));
+}
 
 bool Context::TryEmplaceDuelist(Client& client, Client::PosType hint) noexcept
 {
