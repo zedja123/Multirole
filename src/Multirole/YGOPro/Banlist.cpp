@@ -15,7 +15,8 @@ Banlist::Banlist(bool whitelist, DictType dict, bool genesys,
 
 Banlist::Banlist(bool whitelist, DictType dict, bool genesys,
                  uint32_t genesysCap, PointsType points, bool domain,
-                 DomainType masters, CodeSetType forbiddenMasters) noexcept :
+                 DomainType masters, CodeSetType forbiddenMasters,
+                 bool genesysOcg) noexcept :
 	whitelist(whitelist),
 	dict(std::move(dict)),
 	genesys(genesys),
@@ -23,7 +24,8 @@ Banlist::Banlist(bool whitelist, DictType dict, bool genesys,
 	points(std::move(points)),
 	domain(domain),
 	masters(std::move(masters)),
-	forbiddenMasters(std::move(forbiddenMasters))
+	forbiddenMasters(std::move(forbiddenMasters)),
+	genesysOcg(genesysOcg)
 {}
 
 bool Banlist::IsWhitelist() const noexcept
@@ -44,6 +46,11 @@ bool Banlist::IsGenesys() const noexcept
 uint32_t Banlist::GenesysCap() const noexcept
 {
 	return genesysCap;
+}
+
+bool Banlist::IsGenesysOcg() const noexcept
+{
+	return genesysOcg;
 }
 
 const Banlist::PointsType& Banlist::Points() const noexcept

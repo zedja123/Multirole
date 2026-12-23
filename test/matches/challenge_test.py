@@ -19,11 +19,11 @@ from pathlib import Path
 import match_test as mt
 import service_test as st
 
-FORMATS = ("domain", "genesys", "tcg", "ocg", "custom")
+FORMATS = ("domain", "genesys", "genesys-ocg", "tcg", "ocg", "custom")
 OFFICIAL = ((mt.MAIN, [mt.VANILLA[15]] * 3),) * 2  # The decks of match_test have a custom card.
 # The server drops lists without cards.
 LISTS = "".join(f"!{title}\n{i + 1} 0\n" for i, title in enumerate(
-	("2026.10 TCG", "2026.10 OCG", "Domain 1.4\n$domain", "2026.10 Genesys\n$genesys 100", "2026.10 Traditional")))
+	("2026.10 TCG", "2026.10 OCG", "Domain 1.4\n$domain", "2026.10 Genesys\n$genesys 100", "2026.12 OCG Genesys\n$genesys 100 ocg", "2026.10 Traditional")))
 
 
 def discord(action, **body):
