@@ -13,6 +13,8 @@
 #   masqpro update <server> <image> [now]   Changes to another version of the server
 #   masqpro back <server> [now]       Returns to the version before the last update
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
+#   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
+#   masqpro web stop
 #   masqpro backup                    Copies settings, replays and accounts
 #
 # <server> is "live" or "test". The accounts service, with the Discord bot, runs beside a server
@@ -24,6 +26,7 @@ readonly ROOT=${MASQPRO_ROOT:-$HOME/server}
 readonly KEEP_BACKUPS=${MASQPRO_KEEP_BACKUPS:-14}
 # Longest wait for the duels to end, in seconds.
 readonly DRAIN=${MASQPRO_DRAIN:-5400}
+readonly CADDY=${MASQPRO_CADDY:-caddy:2}
 readonly DISCORD_APP_ID=1523725249252687953
 readonly DISCORD_API=${MASQPRO_DISCORD_API:-https://discord.com/api/v10}
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
@@ -116,6 +119,8 @@ start_service() {
 	prepare_service
 	mkdir -p "$DIR/accounts"
 	if exists "$SERVICE"; then docker rm -f "$SERVICE" >/dev/null; fi
+	local extra=()
+	if [[ -f $DIR/domain ]]; then extra=(-e "PUBLIC_URL=https://$(<"$DIR/domain")"); fi
 	# User 0 of this Docker is the user "masqpro", the only one who can read the secrets. They are files, because
 	# "docker inspect" shows environment variables.
 	if docker run -d --name "$SERVICE" --init --restart unless-stopped --user 0:0 \
@@ -125,6 +130,7 @@ start_service() {
 		-v "$DIR/service.env:/run/secrets/service.env:ro" \
 		-v "$DIR/match-api.key:/run/secrets/match-api.key:ro" \
 		-v "$DIR/accounts:/service/data" \
+		"${extra[@]}" \
 		"$image" >/dev/null; then
 		local i
 		for ((i = 0; i < 30; i++)); do
@@ -221,8 +227,74 @@ status() {
 			docker stats --no-stream --format '  accounts service: memory {{.MemUsage}}, CPU {{.CPUPerc}}' "$SERVICE"
 		fi
 	done
+	if exists masqpro-web; then
+		echo "web: $(docker container inspect -f '{{.State.Status}}' masqpro-web), https://$(cat "$ROOT"/{live,test}/domain 2>/dev/null)"
+	fi
 	free -h | awk '/^Mem/ {print "VPS: " $7 " of memory available of " $2}'
 	df -h "$ROOT" | awk 'END {print "VPS: " $4 " of disk free of " $2}'
+}
+
+# A web server with HTTPS in front of the accounts service. It gets and renews the certificate by itself.
+web() {
+	local name
+	if [[ ${1:-} == stop ]]; then
+		docker rm -f masqpro-web >/dev/null 2>&1 || true
+		rm -f "$ROOT"/{live,test}/domain
+		echo "The web address is off. To tell the accounts service: masqpro restart <server>"
+		return 0
+	fi
+	server "${1:-}"
+	local domain=${2:-} dir=$ROOT/web
+	[[ $domain =~ ^[a-z0-9.-]+$ ]] || die "Say which domain, in small letters: masqpro web $1 play.example.com"
+	(($(</proc/sys/net/ipv4/ip_unprivileged_port_start) <= 80)) ||
+		die "This user can't open ports 80 and 443 yet. Run once as root: masqpro-setup web"
+	mkdir -p "$DIR" "$dir"/data "$ROOT/cards/images"
+	cat >"$dir/Caddyfile" <<-CADDY
+		{
+			admin off
+		}
+		$domain {
+			handle_path /cards/* {
+				@image {
+					path *.jpg
+					file {
+						root /cards
+					}
+				}
+				handle @image {
+					root * /cards
+					header Cache-Control "public, max-age=31536000, immutable"
+					file_server
+				}
+				respond 404
+			}
+			handle {
+				reverse_proxy service:8080
+			}
+		}
+	CADDY
+	docker network inspect "$NAME" &>/dev/null || docker network create "$NAME" >/dev/null
+	get_image "$CADDY"
+	docker rm -f masqpro-web >/dev/null 2>&1 || true
+	docker run -d --name masqpro-web --restart unless-stopped \
+		--memory 128m --memory-swap 128m --cpus 0.5 --pids-limit 200 --read-only --tmpfs /config \
+		--cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges \
+		--network "$NAME" -p 80:80 -p 443:443 \
+		-v "$dir/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$dir/data:/data" -v "$ROOT/cards/images:/cards:ro" \
+		"$CADDY" >/dev/null
+	for name in live test; do rm -f "$ROOT/$name/domain"; done
+	echo "$domain" >"$DIR/domain"
+	local i
+	for ((i = 0; i < 60; i++)); do
+		# The certificate has to be valid. Any answer will do, because the accounts service can come later.
+		if curl -s --max-time 5 ${MASQPRO_CURL_CA:+--cacert "$MASQPRO_CURL_CA"} -o /dev/null "https://$domain/"; then
+			echo "https://$domain works. To tell the accounts service: masqpro restart $1"
+			return 0
+		fi
+		sleep 1
+	done
+	docker logs --tail 20 masqpro-web 2>&1
+	die "https://$domain does not work yet. The web server keeps trying. Does the domain lead to this machine?"
 }
 
 # Asks for one secret without showing it. An empty answer keeps the saved value.
@@ -312,6 +384,7 @@ backup() {
 command=${1:-}
 case $command in
 	status | backup) "$command" ;;
+	web) web "${@:2}" ;;
 	start | stop | update | back | cards | secrets) server "${2:-}"; "$command" "${@:2}" ;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
 	logs)

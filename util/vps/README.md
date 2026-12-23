@@ -12,6 +12,7 @@ curl -fsSLo setup.sh https://raw.githubusercontent.com/zedja123/Multirole/<commi
 |---|---|
 | `sudo masqpro-setup` | Finishes or repairs the setup. Use it too if the Claude sign-in has expired. |
 | `sudo masqpro-setup check` | Shows memory, containers and open ports. Changes nothing. |
+| `sudo masqpro-setup web` | Lets the user open ports 80 and 443. See [Web address](#web-address). |
 | `sudo masqpro-setup remove` | Removes the user with its servers, settings, replays and backups. |
 
 ## Ports
@@ -70,6 +71,19 @@ restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup
 - **One bot, one server:** live and test can't have the same bot token, because both copies would answer.
 - **Key between the two:** `match-api.key` is made on the first start. They talk over a private network with no open
   port.
+
+### Web address
+
+Sign-in needs HTTPS, so it needs a domain or subdomain whose A record is the IP of the VPS.
+
+1. Once, as root: `masqpro-setup web`. It lets the user `masqpro` open ports 80 and 443. If the machine has an older
+   `masqpro-setup`, get the new one with the command at the top of this page, with `web` at the end.
+2. `masqpro web live play.example.com`, then `masqpro restart live`. [Caddy](https://caddyserver.com) gets the
+   certificate and renews it.
+3. Add `https://play.example.com/signin/callback` to the redirects of the Discord application.
+
+The `.jpg` files in `cards/images`, the card images for Domain duels, are at `https://play.example.com/cards/`. `masqpro web stop` turns the address off. One domain
+serves one server: the command moves it when it is used with the other server.
 
 `test/vps/masqpro_test.sh` tests these commands with stand-ins, on a machine with Docker and no real server.
 

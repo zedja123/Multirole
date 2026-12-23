@@ -14,7 +14,7 @@ python3 fake/discord.py 8199 &
 discord=$!
 cleanup() {
 	kill "$discord"
-	docker rm -f masqpro-test masqpro-test-service &>/dev/null || true
+	docker rm -f masqpro-web masqpro-test masqpro-test-service &>/dev/null || true
 	docker network rm masqpro-test &>/dev/null || true
 	rm -rf "$MASQPRO_ROOT"
 }
@@ -98,5 +98,29 @@ check "a broken service is reported" "Duels work without it" m start test
 check "and the server still runs" "test: running" m status
 check "status says that it is missing" "accounts service: STOPPED" m status
 check "stop" "The test server stopped." m stop test
+
+
+# The website, with a certificate that Caddy makes for "localhost".
+if (($(</proc/sys/net/ipv4/ip_unprivileged_port_start) > 80)); then
+	check "ports 80 and 443 closed for the user" "masqpro-setup web" m web test localhost
+else
+	export MASQPRO_CURL_CA=$MASQPRO_ROOT/web/data/caddy/pki/authorities/local/root.crt
+	sed -i /BREAK/d "$dir/service.env"
+	m start test >/dev/null
+	check "a wrong domain" "Say which domain" m web test "a b"
+	check "web address" "https://localhost works" m web test localhost
+	m restart test >/dev/null
+	check "the service gets its address" "PUBLIC_URL=https://localhost" docker inspect -f '{{.Config.Env}}' masqpro-test-service
+	check "the service answers there" "ok" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/v1/me
+	echo picture >"$MASQPRO_ROOT/cards/images/1.jpg"
+	echo list >"$MASQPRO_ROOT/cards/images/done.json"
+	check "card images" "picture" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/cards/1.jpg
+	for file in 2.jpg done.json ""; do
+		check "nothing else in cards: '$file'" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" "https://localhost/cards/$file"
+	done
+	check "status shows the address" "web: running, https://localhost" m status
+	check "web stop" "The web address is off" m web stop
+	m stop test >/dev/null
+fi
 
 echo "All $count checks passed."
