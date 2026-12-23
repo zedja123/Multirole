@@ -119,6 +119,10 @@ else
 	echo notes >"$MASQPRO_ROOT/download/notes.txt"
 	check "download" "app" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
 	check "download as an Android app" "vnd.android.package-archive" curl -s -o /dev/null -w '%{content_type}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
+	for file in app.deb app.AppImage app.dmg app.ipa; do
+		echo "$file" >"$MASQPRO_ROOT/download/$file"
+		check "download $file" "$file" curl -s --cacert "$MASQPRO_CURL_CA" "https://localhost/download/$file"
+	done
 	check "nothing else in download" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/notes.txt
 	for file in 2.jpg done.json ""; do
 		check "nothing else in cards: '$file'" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" "https://localhost/cards/$file"
