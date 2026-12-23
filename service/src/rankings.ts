@@ -17,4 +17,7 @@ export const rankings: readonly Ranking[] = [
   { ...common, id: "ocg", name: "OCG", settings: { ...settings, banlist: "OCG", allowed: 0 } },
   // The list of ZedjaCustomCards: the one of the World Championship, with the limits of custom cards.
   { ...common, id: "custom", name: "TCG + OCG + Custom", settings: { ...settings, banlist: "Ranked", allowed: 7 }, customCards: true },
+  // Konami gives points to TCG cards only: a card that is only in the OCG would be free. The list brings its own rules
+  // (docs/matches.md). Last, because clients up to 1.0.17 have three lines and show the first three.
+  { ...common, id: "genesys", name: "Genesys", settings: { ...settings, banlist: "Genesys", allowed: 1 } },
 ];
