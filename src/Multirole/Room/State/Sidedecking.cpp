@@ -1,6 +1,6 @@
 #include "../Context.hpp"
 
-#include <algorithm> // std::equal
+#include <algorithm> // std::max
 
 #include "../../YGOPro/CardDatabase.hpp"
 #include "../../YGOPro/Constants.hpp"
@@ -99,14 +99,12 @@ StateOpt Context::operator()(State::Sidedecking& s, const Event::UpdateDeck& e) 
 		// A full side deck is considered valid in respect to the
 		// original full deck if:
 		//	the number of cards in each deck is equal to the original's
-		//	the sum of card codes is equal to the original's
+		//	both contain the same cards, with the same number of copies
 		if((ogDeck->Main().size() - oldSkills) != (sideDeck->Main().size() - newSkills))
 			return SidedeckingError();
 		if(ogDeck->Extra().size() != sideDeck->Extra().size())
 			return SidedeckingError();
-		const auto ogMap = ogDeck->GetCodeMap();
-		const auto sideMap = sideDeck->GetCodeMap();
-		if(!std::equal(ogMap.begin(), ogMap.end(), sideMap.begin()))
+		if(ogDeck->GetCodeMap() != sideDeck->GetCodeMap())
 			return SidedeckingError();
 		// Domain format: the Deck Master cannot be changed between duels, and
 		// it must be sent again with the sided deck.
