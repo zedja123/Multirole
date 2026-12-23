@@ -94,3 +94,4 @@ server and will never have a result. The endpoint is closed while the server sto
 ## Tests
 
 `test/matches/match_test.py` plays every row of the table on a running server (see its first lines).
+`test/matches/service_test.py` plays ranked matches through the service in `service/`.

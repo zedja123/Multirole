@@ -1,0 +1,84 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export type Db = DatabaseSync;
+
+// One entry for each version of the database. Never change one that was released: add another.
+const migrations = [
+  `
+  create table accounts (
+    id integer primary key,
+    discord_id text unique,
+    name text not null,
+    name_key text unique,
+    rating real not null default 1500,
+    wins integer not null default 0,
+    losses integer not null default 0,
+    draws integer not null default 0,
+    created integer not null,
+    wait_until integer not null default 0,
+    banned_until integer not null default 0
+  ) strict;
+  create table sessions (
+    key_hash text primary key,
+    account integer not null references accounts (id),
+    created integer not null,
+    seen integer not null
+  ) strict;
+  create index sessions_account on sessions (account);
+  create table matches (
+    id text primary key,
+    kind text not null check (kind in ('ranked', 'challenge')),
+    format text not null,
+    a integer not null references accounts (id),
+    b integer not null references accounts (id),
+    ticket_a text not null,
+    ticket_b text not null,
+    room integer,
+    created integer not null,
+    expires integer not null,
+    ended integer,
+    end text,
+    winner integer,
+    score_a integer not null default 0,
+    score_b integer not null default 0,
+    rated integer not null default 0,
+    rating_a real,
+    rating_b real,
+    new_rating_a real,
+    new_rating_b real,
+    details text
+  ) strict;
+  create index matches_a on matches (a, created);
+  create index matches_b on matches (b, created);
+  create index matches_open on matches (created) where ended is null;
+  `,
+];
+
+export function openDb(path: string): Db {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec("pragma journal_mode = wal; pragma synchronous = full; pragma foreign_keys = on; pragma busy_timeout = 5000");
+  const { user_version: version } = db.prepare("pragma user_version").get() as { user_version: number };
+  if (version > migrations.length) throw new Error("The database is from a newer version of the service");
+  for (let v = version; v < migrations.length; v++) {
+    transaction(db, () => {
+      db.exec(migrations[v]!);
+      db.exec(`pragma user_version = ${v + 1}`);
+    });
+  }
+  return db;
+}
+
+export function transaction<T>(db: Db, work: () => T): T {
+  db.exec("begin immediate");
+  try {
+    const result = work();
+    db.exec("commit");
+    return result;
+  } catch (e) {
+    db.exec("rollback");
+    throw e;
+  }
+}
