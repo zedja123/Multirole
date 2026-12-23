@@ -10,6 +10,8 @@ const { WebSocketServer } = requireFromDiscord("ws");
 
 export const APPLICATION_ID = "1523725249252687953";
 export const CHANNEL_ID = "500000000000000001";
+/** The voice channel that the bot makes. */
+export const CALL_ID = "700000000000000009";
 export const GUILD_ID = "600000000000000001";
 
 export interface Call {
@@ -32,6 +34,10 @@ export class FakeDiscord {
 	presence: any = null;
 	/** Status that edits of channel messages get. */
 	channelEditStatus = 200;
+	/** Permissions of everyone in the server, so also of the bot. */
+	permissions = 1024n;
+	/** More channels of the server. */
+	channels: any[] = [];
 	/** Status that the start of a connection gets. */
 	gatewayStatus = 200;
 	#server: Server;
@@ -128,7 +134,14 @@ export class FakeDiscord {
 		return (await this.waitFor("POST", `/webhooks/${APPLICATION_ID}/${token}`)).body;
 	}
 
-	#interaction(type: number, data: object, from: InteractionOptions, on?: object): string {
+	/** Chooses users in a menu of a channel. */
+	select(customId: string, channelId: string, chosen: string[], from: InteractionOptions): string {
+		const users = Object.fromEntries(chosen.map((id) => [id, user(id)]));
+		const data = { custom_id: customId, component_type: 5, values: chosen, resolved: { users } };
+		return this.#interaction(3, data, from, message("800000000000000001"), channelId);
+	}
+
+	#interaction(type: number, data: object, from: InteractionOptions, on?: object, channelId = CHANNEL_ID): string {
 		const id = String(900000000000000000n + BigInt(this.#nextId++));
 		const token = `token${id}`;
 		// Discord ids hold the time, and the bot reads how old the interaction is from it.
@@ -141,8 +154,8 @@ export class FakeDiscord {
 			token,
 			version: 1,
 			guild_id: GUILD_ID,
-			channel_id: CHANNEL_ID,
-			channel: { id: CHANNEL_ID, type: 0, name: "duels" },
+			channel_id: channelId,
+			channel: { id: channelId, type: 0, name: "duels" },
 			member: { user: user(from.user), roles: [], permissions: String(from.memberPermissions ?? 0n), joined_at: null },
 			message: on,
 			entitlements: [],
@@ -179,11 +192,11 @@ export class FakeDiscord {
 			// Discord sends the servers of the bot only with the intent Guilds, and a moment later: discord.js
 			// mixes the order up when both arrive at the same instant.
 			if (d.intents & 1) {
-				const everyone = { id: GUILD_ID, name: "@everyone", permissions: "1024", position: 0 };
+				const everyone = { id: GUILD_ID, name: "@everyone", permissions: String(this.permissions), position: 0 };
 				const me = { user: { ...user(APPLICATION_ID), username: "MASQPro", bot: true }, roles: [], joined_at: null };
 				const hidden = [{ id: GUILD_ID, type: 0, allow: "0", deny: "1024" }];
 				const channels = [[], hidden].map((permission_overwrites, i) => ({ id: `70000000000000000${i}`, type: 0, permission_overwrites }));
-				const lists = { channels, threads: [], members: [me], emojis: [], stickers: [], features: [] };
+				const lists = { channels: [...channels, ...this.channels], threads: [], members: [me], emojis: [], stickers: [], features: [] };
 				const guild = { id: GUILD_ID, name: "Server", owner_id: "1", roles: [everyone], ...lists };
 				setTimeout(() => this.#dispatch("GUILD_CREATE", guild), 20);
 			}
@@ -206,6 +219,13 @@ export class FakeDiscord {
 		if (path.startsWith("/channels/") && this.channelEditStatus !== 200) {
 			return [this.channelEditStatus, { code: 50001, message: "Missing Access" }];
 		}
+		if (method === "POST" && path === `/guilds/${GUILD_ID}/channels`) {
+			return [201, { ...body, id: CALL_ID, guild_id: GUILD_ID }];
+		}
+		if (method === "DELETE" && path.startsWith("/channels/")) return [200, { id: path.split("/")[2], type: 2 }];
+		if (method === "PUT" && path.includes("/permissions/")) return [204, null];
+		const member = path.match(/^\/guilds\/\d+\/members\/(\d+)$/);
+		if (member) return [200, { user: user(member[1]!), roles: [], joined_at: null }];
 		return [200, message("800000000000000001")];
 	}
 }

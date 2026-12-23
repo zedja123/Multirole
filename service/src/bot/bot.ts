@@ -18,10 +18,12 @@ import {
 	type ClientOptions,
 	type Guild,
 	type InteractionReplyOptions,
+	type VoiceChannel,
 	Routes,
 } from "discord.js";
 import { BackendError, type BotBackend, type ChallengeResult } from "../bot-backend.ts";
 import { rankings } from "../rankings.ts";
+import { CALL_CLOSE_MS, addToCall, closeCall, createCall, leftoverCalls } from "./call.ts";
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
 import { commands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
@@ -32,6 +34,7 @@ export interface BotConfig {
 	/** Only the tests change these. */
 	clientOptions?: Partial<ClientOptions>;
 	challengeMs?: number;
+	callCloseMs?: number;
 	retryMs?: number;
 }
 
@@ -62,7 +65,8 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 	/** Challenges whose room is being created or exists, so that a second press does not create another. */
 	const accepting = new Set<string>();
 	/** Accepted challenges that have not ended, by room. */
-	const playing = new Map<string, { challenge: Challenge; accepted: ButtonInteraction }>();
+	const playing = new Map<string, { challenge: Challenge; accepted: ButtonInteraction; call?: VoiceChannel }>();
+	const closing = new Set<NodeJS.Timeout>();
 
 	function close(challenge: Challenge): void {
 		const entry = open.get(challenge.challenger);
@@ -71,12 +75,21 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		open.delete(challenge.challenger);
 	}
 
+	function closeLater(call: VoiceChannel): void {
+		const timer = setTimeout(() => {
+			closing.delete(timer);
+			closeCall(call).catch(logError);
+		}, config.callCloseMs ?? CALL_CLOSE_MS);
+		closing.add(timer);
+	}
+
 	/** Replaces the text of an accepted challenge with its result. */
 	async function showResult(roomId: string, result: ChallengeResult): Promise<void> {
 		const match = playing.get(roomId);
 		if (!match) return;
 		playing.delete(roomId);
-		const { challenge, accepted } = match;
+		const { challenge, accepted, call } = match;
+		if (call) closeLater(call);
 		const message = {
 			content: `${resultText(challenge, result)}\n${describe(challenge)}.`,
 			components: [],
@@ -246,13 +259,21 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 			}
 			accepted = true;
 			close(challenge);
-			playing.set(room.id, { challenge, accepted: interaction });
+			const match: { challenge: Challenge; accepted: ButtonInteraction; call?: VoiceChannel } = { challenge, accepted: interaction };
+			playing.set(room.id, match);
+			const text =
+				`<@${challenged}> accepted the challenge from <@${challenger}>. ${describe(challenge)}.\n` +
+				"If MASQPro is open, press Join there. If it is closed, use this button.";
 			await interaction.editReply({
-				content:
-					`<@${challenged}> accepted the challenge from <@${challenger}>. ${describe(challenge)}.\n` +
-					"If MASQPro is open, press Join there. If it is closed, use this button.",
+				content: text,
 				components: [new ActionRowBuilder<ButtonBuilder>().addComponents(link("Open MASQPro", room.joinUrl))],
 			});
+			// After the answer, because the duel must not wait for the call, nor fail with it.
+			const call = await createCall(interaction, challenge).catch(logError);
+			if (!call) return;
+			if (!playing.has(room.id)) return closeLater(call);
+			match.call = call;
+			await interaction.editReply({ content: `${text}\nYour private call: <#${call.id}>` });
 		} finally {
 			// After success the id stays until the challenge would have expired, against a late second press.
 			if (accepted) setTimeout(() => accepting.delete(id), challenge.expires * 1000 - Date.now()).unref();
@@ -333,11 +354,15 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		created.on(Events.InteractionCreate, (interaction) => {
 			if (interaction.isChatInputCommand()) handlers[interaction.commandName]?.(interaction).catch(logError);
 			else if (interaction.isButton()) challengeButton(interaction).catch(logError);
+			else if (interaction.isUserSelectMenu()) addToCall(interaction).catch(logError);
 		});
 		created.on(Events.Error, logError);
 		created.once(Events.ClientReady, (ready) => {
 			console.log(`Discord bot: connected as ${ready.user.username}, in ${ready.guilds.cache.size} server(s)`);
-			for (const guild of ready.guilds.cache.values()) console.log(`Discord bot: ${visibleChannels(guild)}`);
+			for (const guild of ready.guilds.cache.values()) {
+				console.log(`Discord bot: ${visibleChannels(guild)}`);
+				for (const call of leftoverCalls(guild)) closeCall(call).catch(logError);
+			}
 			// Sent again once the servers are known: with only the status of the login, one server still listed it as offline.
 			ready.user.setPresence({
 				status: "online",
@@ -379,6 +404,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 			clearTimeout(retry);
 			for (const { timer } of open.values()) clearTimeout(timer);
 			open.clear();
+			for (const timer of closing) clearTimeout(timer);
 			await client.destroy();
 		},
 	};

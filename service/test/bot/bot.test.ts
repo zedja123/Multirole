@@ -4,7 +4,7 @@ import { BackendError, type BotBackend, type ChallengeResult, type PublicProfile
 import { serverInviteUrl, startBot, type Bot } from "../../src/bot/bot.ts";
 import { buttonId, parseButtonId } from "../../src/bot/challenge.ts";
 import { formats } from "../../src/bot/formats.ts";
-import { APPLICATION_ID, CHANNEL_ID, FakeDiscord } from "./fake-discord.ts";
+import { APPLICATION_ID, CALL_ID, CHANNEL_ID, FakeDiscord, GUILD_ID } from "./fake-discord.ts";
 
 // In fake-discord.ts, ids that end in 9 are bots.
 const ANA = "100000000000000001";
@@ -65,6 +65,7 @@ async function connect(challengeMs?: number): Promise<void> {
 		clientOptions: { rest: { api: discord.api } },
 		challengeMs,
 		retryMs: 50,
+		callCloseMs: 50,
 	});
 }
 
@@ -305,4 +306,85 @@ test("a challenge that expires while its room fails does not block the challenge
 	const { accept } = await challenge();
 	await discord.followUp(discord.button(accept, { user: BRUNO }));
 	await challenge();
+});
+
+const MANAGE_CHANNELS = 1n << 4n;
+const VIEW = 1n << 10n;
+const CONNECT = 1n << 20n;
+const SPEAK = 1n << 21n;
+const MANAGE_ROLES = 1n << 28n;
+
+async function acceptChallenge(): Promise<string> {
+	const { accept } = await challenge();
+	const token = discord.button(accept, { user: BRUNO });
+	await discord.edit(token);
+	return token;
+}
+
+test("the players get a private call until shortly after the match", async () => {
+	discord.permissions = MANAGE_CHANNELS | VIEW | CONNECT | SPEAK;
+	await start();
+	const token = await acceptChallenge();
+	const { body: call } = await discord.waitFor("POST", `/guilds/${GUILD_ID}/channels`);
+	assert.equal(call.type, 2);
+	assert.equal(call.name, `Duel: user${ANA.slice(-1)} vs user${BRUNO.slice(-1)}`);
+	assert.ok(!call.user_limit);
+	const rights = Object.fromEntries(call.permission_overwrites.map((o: any) => [o.id, o]));
+	assert.equal(BigInt(rights[GUILD_ID].deny), VIEW | CONNECT);
+	// Only what the bot has itself, or Discord refuses the channel.
+	for (const id of [ANA, BRUNO]) assert.equal(BigInt(rights[id].allow), VIEW | CONNECT | SPEAK);
+	assert.equal(BigInt(rights[APPLICATION_ID].allow), VIEW | CONNECT | MANAGE_CHANNELS);
+
+	const { body: hello } = await discord.waitFor("POST", `/channels/${CALL_ID}/messages`);
+	assert.deepEqual(hello.allowed_mentions.users, [ANA, BRUNO]);
+	assert.equal(hello.components.length, 0);
+	const answer = `/webhooks/${APPLICATION_ID}/${token}/messages/@original`;
+	assert.match((await discord.waitFor("PATCH", answer, 2)).body.content, new RegExp(`<#${CALL_ID}>`));
+
+	assert.ok(!discord.calls.some(({ method }) => method === "DELETE"));
+	backend.end("room1", { winner: ANA, score: [1, 0], reason: "finished" });
+	await discord.waitFor("DELETE", `/channels/${CALL_ID}`);
+});
+
+test("without the permission to make channels, the duel goes on without a call", async () => {
+	await start();
+	const token = await acceptChallenge();
+	backend.end("room1", { winner: ANA, score: [1, 0], reason: "finished" });
+	await discord.waitFor("PATCH", `/webhooks/${APPLICATION_ID}/${token}/messages/@original`, 2);
+	assert.ok(!discord.calls.some(({ path }) => path.endsWith("/channels")));
+});
+
+test("the players, and only they, let others into the call", async () => {
+	discord.permissions = MANAGE_CHANNELS | VIEW | CONNECT | MANAGE_ROLES;
+	await start();
+	await acceptChallenge();
+	const { body: hello } = await discord.waitFor("POST", `/channels/${CALL_ID}/messages`);
+	const menu = hello.components[0].components[0].custom_id;
+	const guest = "100000000000000005";
+
+	const refused = await discord.callback(discord.select(menu, CALL_ID, [guest], { user: guest }));
+	assert.match(refused.data.content, /Only the two players/);
+	// The same menu elsewhere must not change that channel.
+	const elsewhere = await discord.callback(discord.select(menu, "700000000000000000", [guest], { user: ANA }));
+	assert.match(elsewhere.data.content, /Only the two players/);
+	assert.ok(!discord.calls.some(({ path }) => path.includes("/permissions/")));
+
+	const token = discord.select(menu, CALL_ID, [guest], { user: ANA });
+	const { body } = await discord.waitFor("PUT", `/channels/${CALL_ID}/permissions/${guest}`);
+	assert.equal(BigInt(body.allow), VIEW | CONNECT);
+	assert.match((await discord.edit(token)).content, new RegExp(`<@${guest}> can join`));
+});
+
+test("a restart deletes the calls that were left, and no other channel", async () => {
+	discord.permissions = MANAGE_CHANNELS | VIEW | CONNECT;
+	const own = [{ id: APPLICATION_ID, type: 1, allow: String(MANAGE_CHANNELS), deny: "0" }];
+	discord.channels = [
+		{ id: CALL_ID, type: 2, name: "Duel: Ana vs Bruno", permission_overwrites: own },
+		{ id: "700000000000000007", type: 2, name: "Duel: made by a person", permission_overwrites: [] },
+		{ id: "700000000000000008", type: 2, name: "General", permission_overwrites: own },
+	];
+	await start();
+	await discord.waitFor("DELETE", `/channels/${CALL_ID}`);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	assert.equal(discord.calls.filter(({ method }) => method === "DELETE").length, 1);
 });
