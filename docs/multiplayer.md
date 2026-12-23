@@ -29,7 +29,7 @@ Player numbers in core messages are seats, in turn order 0, 1, 6, 7 (3 players: 
 - `MSG_START`: `[viewer's seat, 0xF0 for spectators][count]`, then for each player in turn order
   `[seat u8][position in the room u8][LP u32][deck u16][extra u16]`. In a replay the position is the place in its list
   of names.
-- `MSG_SELECT_OPPONENT` (212): `[player][count][seat]...`, answered with the i32 index.
+- `MSG_SELECT_OPPONENT` (212): `[player][count][seat]...`, answered with the i32 index. The list can include the player who answers ("another player").
 - `MSG_ELIMINATED` (213): `[seat][reason]`.
 - `MSG_HINT` with type `HINT_OPPONENT` (206): `[type][player][seat u64]`, the opponent that this player chose. For everyone.
 - `MSG_RETRY` is not sent nor recorded: after a second wrong answer that player leaves and the duel goes on.
