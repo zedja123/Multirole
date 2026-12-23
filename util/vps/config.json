@@ -137,7 +137,8 @@
 		"address": "0.0.0.0",
 		"port": 7980,
 		"path": "./matches/",
-		"keyFile": "/run/secrets/match-api.key"
+		"keyFile": "/run/secrets/match-api.key",
+		"requireSignIn": false
 	},
 	"replayManager": {
 		"save": true,

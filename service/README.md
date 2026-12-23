@@ -12,7 +12,8 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 |---|---|
 | `PUBLIC_URL` | Address of the service for players, with HTTPS. `<PUBLIC_URL>/signin/callback` must be a redirect of the Discord application |
 | `DISCORD_APP_ID`, `DISCORD_CLIENT_SECRET` | For sign-in |
-| `DISCORD_BOT_TOKEN` | For the bot. Without it there is no bot |
+| `DISCORD_BOT_TOKEN` | For the bot, and to look once a day for new names and photos. Without it there is no bot |
+| `DISCORD_CDN` | Where the photos are read. Default: `https://cdn.discordapp.com`; only tests change it |
 | `GAME_HOST`, `GAME_PORT` | Address of Multirole for players. Default: the host of `PUBLIC_URL`, 7911 |
 | `MULTIROLE_URL`, `MATCH_API_KEY_FILE` | Match endpoint. Default: `http://server:7980`, `/run/secrets/match-api.key` |
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
@@ -35,11 +36,21 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `POST /v1/queue` `{version, cards, rankings}` | Looks for a match in one or more rankings (their ids). The first match ends the search in all of them. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
 | `DELETE /v1/queue` | Stops looking |
 | `GET /v1/status` | `{queue, match, playing, wait, banned, profile, rules}`. `rules` has the ban list and the allowed cards of each ranking, to check the decks before the search. Must be asked at least every 30 s to stay in the queue |
+| `GET /v1/photos/<key>` | The photo of a player (PNG), without signing in. `profile.photo` is the key, or empty |
 | `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
+
+`status.pass` is `{text, seconds, host, port}`: it tells that game server, and no other, who the player is
+([format](../docs/matches.md#players-who-are-signed-in)).
 
 `match` is `{id, kind, ranking, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
 `ticket` as the password within `expires` seconds. It is there until the match ends: a player who leaves the room before
 the duel has one minute to come back.
+
+## Names and photos
+
+- The name is the username on Discord, cut to 19 characters. If it is taken, the next player gets `-2`, and so on.
+- The photo is copied from Discord and has a random key, so opponents see neither the Discord id nor its address.
+- Both are renewed at each sign-in, and once a day with the token of the bot. Deleting the account deletes them.
 
 ## Rules
 

@@ -55,6 +55,7 @@ multirole_src_files = files([
 	'src/Multirole/Core/HornetWrapper.cpp',
 	'src/Multirole/Endpoint/LobbyListing.cpp',
 	'src/Multirole/Endpoint/MatchApi.cpp',
+	'src/Multirole/Endpoint/Pass.cpp',
 	'src/Multirole/Endpoint/RoomHosting.cpp',
 	'src/Multirole/Endpoint/RoomOptions.cpp',
 	'src/Multirole/Endpoint/Webhook.cpp',

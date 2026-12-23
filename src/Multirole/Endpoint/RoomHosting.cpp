@@ -3,6 +3,7 @@
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 
+#include "Pass.hpp"
 #include "RoomOptions.hpp"
 #include "../I18N.hpp"
 #include "../Lobby.hpp"
@@ -76,6 +77,7 @@ private:
 	boost::asio::ip::tcp::socket socket;
 	std::string ip;
 	std::string name;
+	std::optional<Pass> account;
 	YGOPro::CTOSMsg incoming;
 	std::queue<YGOPro::STOCMsg> outgoing;
 
@@ -157,6 +159,18 @@ private:
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
 				return Status::STATUS_ERROR;
 			}
+			if(const auto text = incoming.GetPass(); text && !roomHosting.passKey.empty())
+			{
+				account = ReadPass(roomHosting.passKey, *text);
+				if(!account)
+				{
+					PushToWriteQueue(PrebuiltMsgId::PREBUILT_SIGN_IN_INVALID);
+					PushToWriteQueue(PrebuiltMsgId::PREBUILT_GENERIC_JOIN_ERROR);
+					return Status::STATUS_ERROR;
+				}
+				name = account->name;
+				return Status::STATUS_CONTINUE;
+			}
 			const auto p = incoming.GetPlayerInfo();
 			if(!p || (name = Utf16BufferToStr(p->name)).empty())
 			{
@@ -181,6 +195,12 @@ private:
 			    p->hostInfo.version != YGOPro::SERVER_VERSION)
 			{
 				PushToWriteQueue(PrebuiltMsgId::PREBUILT_MSG_VERSION_MISMATCH);
+				return Status::STATUS_ERROR;
+			}
+			if(roomHosting.passRequired && !account)
+			{
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_SIGN_IN_REQUIRED);
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_SIGN_IN_ERROR);
 				return Status::STATUS_ERROR;
 			}
 			*std::rbegin(p->notes) = '\0'; // Guarantee null-terminated string.
@@ -211,7 +231,8 @@ private:
 				std::move(room),
 				std::move(socket),
 				std::move(ip),
-				std::move(name))->Start();
+				std::move(name),
+				std::move(account))->Start();
 			return Status::STATUS_MOVED;
 		}
 		case YGOPro::CTOSMsg::MsgType::JOIN_GAME:
@@ -258,8 +279,15 @@ private:
 					std::move(socket),
 					std::move(ip),
 					std::move(name),
+					std::move(account),
 					Room::Client::PosType{*seat, uint8_t(0U)})->Start();
 				return Status::STATUS_MOVED;
+			}
+			if(roomHosting.passRequired && !account)
+			{
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_SIGN_IN_REQUIRED);
+				PushToWriteQueue(PrebuiltMsgId::PREBUILT_SIGN_IN_ERROR);
+				return Status::STATUS_ERROR;
 			}
 			if(!room->CheckPassword(Utf16BufferToStr(p->pass)))
 			{
@@ -277,7 +305,8 @@ private:
 				std::move(room),
 				std::move(socket),
 				std::move(ip),
-				std::move(name))->Start();
+				std::move(name),
+				std::move(account))->Start();
 			return Status::STATUS_MOVED;
 		}
 		default:
@@ -312,6 +341,9 @@ RoomHosting::RoomHosting(boost::asio::io_context& ioCtx, Service& svc, Lobby& lo
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_NO_PLAYER_INFO_SENT),
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_MULTIPLAYER_OLD_CLIENT),
 		SrvMsg(I18N::CLIENT_ROOM_HOSTING_MULTIPLAYER_UNAVAILABLE),
+		SrvMsg(I18N::CLIENT_ROOM_HOSTING_SIGN_IN_REQUIRED),
+		SrvMsg(I18N::CLIENT_ROOM_HOSTING_SIGN_IN_INVALID),
+		STOCMsgFactory::MakeJoinError(Error::JOIN_SIGN_IN),
 	}),
 	ioCtx(ioCtx),
 	svc(svc),
@@ -321,6 +353,12 @@ RoomHosting::RoomHosting(boost::asio::io_context& ioCtx, Service& svc, Lobby& lo
 	Workaround::SetCloseOnExec(acceptor.native_handle());
 	acceptor.set_option(boost::asio::socket_base::keep_alive(true));
 	DoAccept();
+}
+
+void RoomHosting::UsePasses(std::string key, bool required) noexcept
+{
+	passKey = std::move(key);
+	passRequired = required;
 }
 
 void RoomHosting::Stop() noexcept

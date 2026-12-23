@@ -1,5 +1,7 @@
 #include "STOCMsgFactory.hpp"
 
+#include <algorithm>
+
 #include "YGOPro/StringUtils.hpp"
 
 namespace Ignis::Multirole
@@ -65,6 +67,15 @@ STOCMsg STOCMsgFactory::MakePlayerEnter(Room::Client::PosType pos, std::string_v
 	STOCMsg::PlayerEnter proto{};
 	std::memcpy(&proto.name, str16.data(), UTF16ByteCount(str16));
 	proto.pos = EncodePosition(pos);
+	return {proto};
+}
+
+STOCMsg STOCMsgFactory::MakePlayerPhoto(const Room::Client& c) const
+{
+	STOCMsg::PlayerPhoto proto{};
+	proto.pos = EncodePosition(c.Position());
+	const auto& key = c.Account()->photo;
+	std::memcpy(proto.key, key.data(), std::min(key.size(), sizeof(proto.key)));
 	return {proto};
 }
 

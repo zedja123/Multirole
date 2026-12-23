@@ -38,7 +38,13 @@ class Discord(BaseHTTPRequestHandler):
 		self.answer({"access_token": form["code"][0]})
 
 	def do_GET(self):
-		self.answer({"id": self.headers["authorization"][7:], "username": "x", "global_name": None})
+		if "/avatars/" in self.path:
+			self.send_response(200)
+			self.end_headers()
+			self.wfile.write(b"\x89PNG\r\n\x1a\n")
+			return
+		user = self.headers["authorization"][7:]
+		self.answer({"id": user, "username": {"11": "ana", "22": "bia"}[user], "avatar": None})
 
 	def log_message(self, *_):
 		pass
@@ -65,12 +71,10 @@ def api(method, path, body=None, key=None):
 	return json.loads(text)
 
 
-def sign_in(discord_id, name):
+def sign_in(discord_id):
 	a = api("POST", "/v1/signin")
 	state = urllib.parse.parse_qs(urllib.parse.urlparse(http("GET", f"/signin/{a['id']}")[2]["location"]).query)["state"][0]
 	page = http("GET", f"/signin/callback?code={discord_id}&state={state}")[1]
-	form = re.search('name="form" value="([^"]+)"', page)[1]
-	page = http("POST", "/signin/name", urllib.parse.urlencode(dict(id=a["id"], form=form, name=name)).encode())[1]
 	code = re.search('class="code">(\\w+)<', page)[1]
 	return api("POST", "/v1/signin/finish", dict(id=a["id"], secret=a["secret"], code=code))["token"]
 
@@ -107,7 +111,7 @@ def main():
 	service = start()
 	try:
 		until(lambda: "Multirole answers" in (work / "service.log").read_text())
-		keys = [sign_in("11", "Ana"), sign_in("22", "Bia")]
+		keys = [sign_in("11"), sign_in("22")]
 		rating = lambda: [api("GET", "/v1/me", key=k)["rankings"][2]["rating"] for k in keys]
 		idle = lambda: not any(api("GET", "/v1/status", key=k)["playing"] for k in keys)
 
@@ -123,9 +127,9 @@ def main():
 		until(idle)
 		assert rating() == [1520, 1480], rating()
 		history = api("GET", "/v1/history", key=keys[0])["matches"]
-		assert [(h["opponent"], h["result"], h["score"], h["ratingChange"]) for h in history] == [("Bia", "won", [2, 0], 20)], history
+		assert [(h["opponent"], h["result"], h["score"], h["ratingChange"]) for h in history] == [("bia", "won", [2, 0], 20)], history
 		names = {x[1:41].decode("utf-16-le").split("\0")[0] for x in m.p[0].log if x[0] == mt.S["ENTER"]}
-		assert names == {"Ana", "Bia"}, names
+		assert names == {"ana", "bia"}, names
 		assert mt.api("GET")[1]["results"] == [], "the result was not confirmed"
 		print("ok     ranked match, with a restart of the service")
 

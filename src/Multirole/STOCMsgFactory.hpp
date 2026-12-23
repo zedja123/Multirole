@@ -14,6 +14,7 @@ enum Join : uint32_t
 	JOIN_WRONG_PASS = 0x1,
 // 	JOIN_REFUSED    = 0x2,
 	JOIN_NOT_FOUND  = 0x9,
+	JOIN_SIGN_IN    = 0xA, // MASQPro: only for players who are signed in.
 };
 
 enum DeckOrCard : uint8_t
@@ -73,6 +74,8 @@ public:
 	// Creates a message used to inform players entering the room
 	YGOPro::STOCMsg MakePlayerEnter(const Room::Client& c) const;
 	YGOPro::STOCMsg MakePlayerEnter(Room::Client::PosType pos, std::string_view name) const;
+	// Creates a message with the photo of a player, who must have one
+	YGOPro::STOCMsg MakePlayerPhoto(const Room::Client& c) const;
 	// Creates client Ready status change
 	YGOPro::STOCMsg MakePlayerChange(const Room::Client& c) const;
 	// Creates client status change based on PChangeType

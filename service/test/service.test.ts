@@ -1,10 +1,12 @@
 // The whole service against stand-ins for Discord and Multirole on this machine.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { type BackendError, type ChallengeResult } from "../src/bot-backend.ts";
 import { loadConfig } from "../src/config.ts";
@@ -21,7 +23,8 @@ const until = async <T>(what: () => T | Promise<T>): Promise<NonNullable<T>> => 
   throw new Error("It did not happen");
 };
 
-// Discord: the code is the id of the user.
+// Discord: the code is the id of the user, and a photo says its address after the first bytes of a PNG.
+const users = new Map<string, { username: string; avatar: string | null }>();
 const discord = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
@@ -30,8 +33,11 @@ const discord = createServer(async (req, res) => {
     const ok = form.get("client_secret") === "shh" && form.get("redirect_uri") === "http://public/signin/callback";
     return res.writeHead(ok ? 200 : 401).end(JSON.stringify({ access_token: form.get("code") }));
   }
-  const id = req.headers.authorization!.slice(7);
-  res.end(JSON.stringify({ id, username: `user${id}`, global_name: null }));
+  if (/^\/(embed\/)?avatars\//.test(req.url!))
+    return req.url!.includes("broken") ? res.writeHead(404).end() : res.end(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.from(req.url!)]));
+  const [kind, key] = req.headers.authorization!.split(" ") as [string, string];
+  const id = kind === "Bot" && key === "bot" ? req.url!.split("/").at(-1)! : key;
+  res.end(JSON.stringify({ id, ...(users.get(id) ?? { username: `user${id}`, avatar: null }) }));
 });
 
 // Multirole.
@@ -110,14 +116,11 @@ async function openDiscord(page: string) {
   assert.equal(to.searchParams.get("scope"), "identify");
   return to.searchParams.get("state")!;
 }
-async function signIn(discordId: string, name?: string): Promise<string> {
+async function signIn(discordId: string, username: string, avatar: string | null = null): Promise<string> {
+  users.set(discordId, { username, avatar });
   const { body: attempt } = await api("POST", "/v1/signin", undefined, undefined, discordId);
   const state = await openDiscord(attempt.url);
-  let page = await (await web(`/signin/callback?code=${discordId}&state=${state}`)).text();
-  if (name) {
-    const form = /name="form" value="([\w-]+)"/.exec(page)![1]!;
-    page = await (await web("/signin/name", { method: "POST", body: new URLSearchParams({ id: attempt.id, form, name }) })).text();
-  }
+  const page = await (await web(`/signin/callback?code=${discordId}&state=${state}`)).text();
   const done = await api("POST", "/v1/signin/finish", undefined, { id: attempt.id, secret: attempt.secret, code: codeOf(page) });
   assert.equal(done.status, 200);
   return done.body.token;
@@ -130,14 +133,14 @@ const status = async (key: string) => (await api("GET", "/v1/status", key)).body
 let ana: string, bia: string;
 
 test("a new player signs in, and the key works after a restart", async () => {
-  ana = await signIn("11", "Ana");
-  bia = await signIn("22", "Bia 3");
+  ana = await signIn("11", "ana");
+  bia = await signIn("22", "bia_3");
   await service.stop();
   await start();
   const { status, body } = await api("GET", "/v1/me", ana);
   assert.equal(status, 200);
   assert.deepEqual(body, {
-    name: "Ana",
+    name: "ana",
     rankings: [
       { id: "tcg", name: "TCG", ...nothing },
       { id: "ocg", name: "OCG", ...nothing },
@@ -150,14 +153,12 @@ test("a new player signs in, and the key works after a restart", async () => {
 test("whoever sends a sign-in link gets nothing", async () => {
   const { body: attempt } = await api("POST", "/v1/signin");
   const state = await openDiscord(attempt.url);
-  // The victim opens it. The sender knows the id, the secret and the state, but not the code nor the key of the form.
+  // The victim opens it. The sender knows the id, the secret and the state, but not the code.
   const page = await (await web(`/signin/callback?code=99&state=${state}`)).text();
-  assert.match(page, /Choose your name/);
-  const form = await web("/signin/name", { method: "POST", body: new URLSearchParams({ id: attempt.id, form: state, name: "Thief" }) });
-  assert.equal(form.status, 410);
+  assert.ok(codeOf(page));
   assert.equal((await web(`/signin/callback?code=98&state=${state}`)).status, 410);
   assert.equal((await web(new URL(attempt.url).pathname)).status, 410);
-  assert.equal(await service.backend.profile("99"), null);
+  assert.equal((await api("POST", "/v1/signin/finish", undefined, { id: attempt.id, secret: attempt.secret, code: "" })).status, 403);
 });
 
 test("a code can be tried 5 times, and works once", async () => {
@@ -169,16 +170,71 @@ test("a code can be tried 5 times, and works once", async () => {
   assert.equal((await finish(code)).status, 403);
 });
 
-test("names are unique and safe to show", async () => {
-  const { body: attempt } = await api("POST", "/v1/signin");
-  const page = await (await web(`/signin/callback?code=77&state=${await openDiscord(attempt.url)}`)).text();
-  const form = /name="form" value="([\w-]+)"/.exec(page)![1]!;
-  const choose = (name: string) => web("/signin/name", { method: "POST", body: new URLSearchParams({ id: attempt.id, form, name }) });
-  for (const name of ["ANA", "<b>x</b>", "ab", "x".repeat(20), "Deleted player", "a\u202eb c"]) {
-    const r = await choose(name);
-    assert.equal(r.status, 422, name);
-    assert.doesNotMatch(await r.text(), /<b>/);
-  }
+test("the name is the username of Discord, and nobody else has it", async () => {
+  const nameOf = async (key: string) => (await api("GET", "/v1/me", key)).body.name;
+  const long = "a_very_long_username_";
+  const [first, second] = [await signIn("71", `${long}1`), await signIn("72", `${long}2`)];
+  assert.equal(await nameOf(first), "a_very_long_usernam");
+  assert.equal(await nameOf(second), "a_very_long_usern-2");
+  // Someone else takes a username that was left. Its first owner has another one when they come back.
+  await signIn("73", "bob");
+  const taker = await signIn("74", "bob");
+  assert.equal(await nameOf(taker), "bob-2");
+  await signIn("73", "bobby");
+  await signIn("74", "bob");
+  assert.equal(await nameOf(taker), "bob");
+  assert.equal(await nameOf(await signIn("75", "<b>\u202e")), "b");
+  assert.equal(await nameOf(await signIn("76", "\u540d")), "player");
+});
+
+test("the photo has an address without the Discord ID, and a new one when it changes", async () => {
+  const key = await signIn("81", "photo", "first");
+  const photoOf = () => until(async () => (await status(key)).profile.photo);
+  const read = async (photo: string) => {
+    const r = await fetch(`${url}/v1/photos/${photo}`);
+    return [r.status, r.headers.get("content-type"), Buffer.from(await r.arrayBuffer()).subarray(8).toString()];
+  };
+  const first = await photoOf();
+  assert.deepEqual(await read(first), [200, "image/png", "/avatars/81/first.png?size=128"]);
+  await signIn("81", "photo", "first");
+  await signIn("81", "photo", "broken");
+  assert.equal(await photoOf(), first);
+  await signIn("81", "photo", "second");
+  await until(async () => (await photoOf()) !== first);
+  assert.equal((await read(first))[0], 404);
+  await signIn("81", "photo");
+  await until(async () => (await read(await photoOf()))[2] === "/embed/avatars/0.png");
+  const last = await photoOf();
+  await api("DELETE", "/v1/me", key);
+  assert.equal((await read(last))[0], 404);
+});
+
+test("the pass for the game server says who the player is", async () => {
+  const { pass, profile } = await status(ana);
+  assert.deepEqual([pass.host, pass.port, pass.seconds], ["public", 7911, 120]);
+  const [contents, signature] = pass.text.split(".");
+  assert.equal(signature, createHmac("sha256", "key").update(`pass:${contents}`).digest("base64url"));
+  const [end, photo, name] = Buffer.from(contents, "base64url").toString().split("\n");
+  assert.ok(Math.abs(Number(end) - Date.now() / 1000 - 120) < 5);
+  assert.deepEqual([photo, name], [profile.photo, "ana"]);
+});
+
+test("the bot reads the name and the photo again after a day", async () => {
+  await service.stop();
+  env.DISCORD_BOT_TOKEN = "bot";
+  await start();
+  const key = await signIn("91", "before", "one");
+  const { photo } = (await until(async () => ((await status(key)).profile.photo ? await status(key) : null))).profile;
+  users.set("91", { username: "after", avatar: "two" });
+  assert.equal((await status(key)).profile.name, "before");
+  const db = new DatabaseSync(env.DATABASE!);
+  db.exec("update accounts set checked = 0 where discord_id = '91'");
+  db.close();
+  await until(async () => (await status(key)).profile.name === "after");
+  await until(async () => (await status(key)).profile.photo !== photo);
+  delete env.DISCORD_BOT_TOKEN;
+  await service.stop();
+  await start();
 });
 
 test("clients that are too old are refused", async () => {
@@ -195,13 +251,13 @@ async function rankedMatch(): Promise<string> {
   const a = await until(async () => (await status(ana)).match);
   const b = (await status(bia)).match;
   assert.equal(a.id, b.id);
-  assert.equal(a.opponent, "Bia 3");
+  assert.equal(a.opponent, "bia_3");
   assert.equal(a.kind, "ranked");
   assert.notEqual(a.ticket, b.ticket);
   assert.equal(a.ticket.length, 19);
   assert.equal(a.host, "public");
   const room = rooms.get(a.id);
-  assert.deepEqual(room.players[0], { name: "Ana", ticket: a.ticket });
+  assert.deepEqual(room.players[0], { name: "ana", ticket: a.ticket });
   assert.equal(room.options.bestOf, 3);
   assert.equal(room.options.prerelease, false);
   assert.deepEqual([room.options.banlist, room.options.allowed, a.format, a.opponentRating], ["TCG", 1, "TCG", (await tcg(bia)).rating]);
@@ -262,7 +318,7 @@ test("a challenge is not rated, and the bot hears how it ended", async () => {
   assert.equal(rooms.get(id).options.duelFlags, 5);
   assert.deepEqual(rooms.get(id).options.main, [40, 60]);
   const { match } = await status(bia);
-  assert.deepEqual([match.kind, match.format, match.opponent, match.opponentRating], ["challenge", "TCG", "Ana", null]);
+  assert.deepEqual([match.kind, match.format, match.opponent, match.opponentRating], ["challenge", "TCG", "ana", null]);
   await assert.rejects(challenge("22", "11"), (e: BackendError) => e.code === "busy" && e.discordIds.length === 2);
   end(id, { winner: 1, duels: [{ winner: 1 }] });
   await until(() => heard.length);
@@ -284,12 +340,12 @@ test("pages and health", async () => {
 });
 
 test("signing out and deleting the account", async () => {
-  const second = await signIn("11");
+  const second = await signIn("11", "ana");
   await api("POST", "/v1/signout", second);
   assert.equal((await api("GET", "/v1/me", second)).status, 401);
   assert.equal((await api("DELETE", "/v1/me", ana)).status, 200);
   assert.equal((await api("GET", "/v1/me", ana)).status, 401);
   assert.equal(await service.backend.profile("11"), null);
   assert.equal((await api("GET", "/v1/history", bia)).body.matches[0].opponent, "Deleted player");
-  assert.equal((await tcg(await signIn("11", "Ana"))).rating, 1500);
+  assert.equal((await tcg(await signIn("11", "ana"))).rating, 1500);
 });

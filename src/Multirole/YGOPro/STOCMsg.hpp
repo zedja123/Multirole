@@ -44,6 +44,7 @@ public:
 		REMATCH       = 0xF1,
 		REMATCH_WAIT  = 0xF2,
 		CHAT_2        = 0xF3,
+		PLAYER_PHOTO  = 0xF4, // MASQPro
 	};
 	static constexpr std::size_t MAX_PAYLOAD_SIZE =
 		std::numeric_limits<LengthType>::max() -
@@ -117,6 +118,14 @@ public:
 		static constexpr auto MSG_TYPE = MsgType::PLAYER_ENTER;
 		uint16_t name[20U];
 		uint8_t pos;
+	};
+
+	// Sent after PlayerEnter, only to clients that came with a pass.
+	struct PlayerPhoto
+	{
+		static constexpr auto MSG_TYPE = MsgType::PLAYER_PHOTO;
+		uint8_t pos;
+		char key[32U]; // Of the photo in the accounts service.
 	};
 
 	struct PlayerChange

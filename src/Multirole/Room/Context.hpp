@@ -199,6 +199,10 @@ private:
 	void SendToAll(const YGOPro::STOCMsg& msg) noexcept;
 	void SendToAllExcept(const Client* client, const YGOPro::STOCMsg& msg) noexcept;
 
+	// Between players who are signed in.
+	void SendPhoto(Client& to, const Client& of) noexcept;
+	void SendPhotoToAll(const Client& of) noexcept;
+
 	// Creates the PlayerEnter and TypeChange messages for each duelist
 	// and sends that information to the given client.
 	void SendDuelistsInfo(Client& client) noexcept;

@@ -3,6 +3,7 @@
 #include <mutex>
 #include <memory>
 #include <set>
+#include <string>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -22,6 +23,11 @@ class RoomHosting final
 {
 public:
 	RoomHosting(boost::asio::io_context& ioCtx, Service& svc, Lobby& lobby, unsigned short port);
+	// Players can show who they are with a pass signed with this key. Must be
+	// called before the server runs.
+	// If it is required, nobody hosts, joins or watches without one, except
+	// for the matches of the service: they have tickets.
+	void UsePasses(std::string key, bool required) noexcept;
 	void Stop() noexcept;
 private:
 	enum class PrebuiltMsgId
@@ -38,6 +44,9 @@ private:
 		PREBUILT_NO_PLAYER_INFO_SENT,
 		PREBUILT_MULTIPLAYER_OLD_CLIENT,
 		PREBUILT_MULTIPLAYER_UNAVAILABLE,
+		PREBUILT_SIGN_IN_REQUIRED,
+		PREBUILT_SIGN_IN_INVALID,
+		PREBUILT_SIGN_IN_ERROR,
 		PREBUILT_MSG_COUNT
 	};
 
@@ -51,6 +60,8 @@ private:
 	boost::asio::io_context& ioCtx;
 	Service& svc;
 	Lobby& lobby;
+	std::string passKey;
+	bool passRequired{false};
 	boost::asio::ip::tcp::acceptor acceptor;
 
 	void DoAccept();

@@ -169,6 +169,20 @@ void Context::SendToAllExcept(const Client* client, const YGOPro::STOCMsg& msg) 
 	SendToSpectators(msg);
 }
 
+void Context::SendPhoto(Client& to, const Client& of) noexcept
+{
+	if(to.Account() && of.Account() && !of.Account()->photo.empty())
+		to.Send(MakePlayerPhoto(of));
+}
+
+void Context::SendPhotoToAll(const Client& of) noexcept
+{
+	for(const auto& kv : duelists)
+		SendPhoto(*kv.second, of);
+	for(auto* c : spectators)
+		SendPhoto(*c, of);
+}
+
 void Context::SendDuelistsInfo(Client& client) noexcept
 {
 	for(const auto& kv : duelists)
@@ -176,6 +190,7 @@ void Context::SendDuelistsInfo(Client& client) noexcept
 		if(kv.second == &client)
 			continue; // Skip itself
 		client.Send(MakePlayerEnter(*kv.second));
+		SendPhoto(client, *kv.second);
 		client.Send(MakePlayerChange(*kv.second));
 	}
 	for(const auto& kv : goneNames)

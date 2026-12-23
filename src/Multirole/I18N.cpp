@@ -25,6 +25,7 @@ Str MULTIROLE_GOODBYE = "Good bye!";
 Str MULTIROLE_CLEANING_UP = "Closing acceptors and repositories...";
 Str MULTIROLE_MATCH_API = "Match service endpoint on {0}, port {1}.";
 Str MULTIROLE_MATCH_API_KEY = "There will be no ranked matches: the key file of matchApi is missing, or its key has less than 32 characters.";
+Str MULTIROLE_SIGN_IN_REQUIRED = "Only players who are signed in can host, join or watch.";
 Str MATCH_REPORTS_NOT_A_DIR = "The path for match results is not a directory.";
 Str MULTIROLE_REMAINING_ROOMS = "Rooms that were not closed: {0}";
 
@@ -56,6 +57,10 @@ Str CLIENT_ROOM_HOSTING_MULTIPLAYER_OLD_CLIENT =
 	"This room is for 3 or 4 players. Update MASQPro to join it.";
 Str CLIENT_ROOM_HOSTING_MULTIPLAYER_UNAVAILABLE =
 	"This server does not support duels with 3 or 4 players yet.";
+Str CLIENT_ROOM_HOSTING_SIGN_IN_REQUIRED =
+	"This server is for players who are signed in with Discord. Sign in from the main menu of MASQPro, or update it if there is no such button.";
+Str CLIENT_ROOM_HOSTING_SIGN_IN_INVALID =
+	"The server could not check who you are. Wait a few seconds and try again.";
 Str CLIENT_ROOM_DUELIST_SURRENDERED = "{0} surrendered.";
 Str CLIENT_ROOM_DUELIST_TIMED_OUT = "{0} ran out of time.";
 Str CLIENT_ROOM_DUELIST_CONNECTION_LOST = "{0} disconnected.";

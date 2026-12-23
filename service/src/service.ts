@@ -3,6 +3,7 @@ import { Accounts } from "./accounts.ts";
 import type { BotBackend } from "./bot-backend.ts";
 import type { Config } from "./config.ts";
 import { openDb } from "./db.ts";
+import { Discord } from "./discord.ts";
 import { createWeb } from "./http.ts";
 import { ladder, publicProfile } from "./profile.ts";
 import { Matches } from "./matches.ts";
@@ -41,7 +42,7 @@ export async function startService(config: Config): Promise<Service> {
     }
   }
 
-  const web = createWeb({ config, accounts, matches, cards: () => cards });
+  const web = createWeb({ config, accounts, matches, discord: new Discord(config, accounts), cards: () => cards });
   await new Promise<void>((resolve, reject) => web.once("error", reject).listen(config.port, resolve));
 
   let stopped = false;

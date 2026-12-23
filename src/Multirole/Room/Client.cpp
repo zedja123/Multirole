@@ -17,6 +17,7 @@ Client::Client(
 	boost::asio::ip::tcp::socket socket,
 	std::string ip,
 	std::string name,
+	std::optional<Endpoint::Pass> account,
 	PosType position) noexcept
 	:
 	lobby(lobby),
@@ -25,6 +26,7 @@ Client::Client(
 	socket(std::move(socket)),
 	ip(std::move(ip)),
 	name(std::move(name)),
+	account(std::move(account)),
 	connectionLost(false),
 	disconnecting(false),
 	position(position),
@@ -58,6 +60,11 @@ const std::string& Client::Ip() const noexcept
 const std::string& Client::Name() const noexcept
 {
 	return name;
+}
+
+const std::optional<Endpoint::Pass>& Client::Account() const noexcept
+{
+	return account;
 }
 
 Client::PosType Client::Position() const noexcept
