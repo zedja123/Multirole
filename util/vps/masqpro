@@ -4,6 +4,7 @@
 #
 #   masqpro status                    What runs, memory, CPU and rooms
 #   masqpro logs <server> [lines]     Last lines of the log
+#   masqpro logs <server> service [lines]   The same for the accounts service
 #   masqpro start <server>
 #   masqpro stop <server>             Takes no new rooms and waits for the duels
 #   masqpro stop <server> now         Ends the duels too
@@ -12,9 +13,10 @@
 #   masqpro update <server> <image> [now]   Changes to another version of the server
 #   masqpro back <server> [now]       Returns to the version before the last update
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
-#   masqpro backup                    Copies settings and replays
+#   masqpro backup                    Copies settings, replays and accounts
 #
-# <server> is "live" or "test".
+# <server> is "live" or "test". The accounts service, with the Discord bot, runs beside a server
+# only after "masqpro secrets" for it. The other commands then handle both together.
 
 set -euo pipefail
 
@@ -28,24 +30,36 @@ export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
 die() { echo "$*" >&2; exit 1; }
 
-# Sets NAME, DIR, ROOMS, LIST, MEMORY and CPUS.
+# Sets NAME, DIR, SERVICE, ROOMS, LIST, MEMORY and CPUS.
 server() {
 	case ${1:-} in
 		live) ROOMS=7911 LIST=7922 MEMORY=2g CPUS=1.5 ;;
 		test) ROOMS=7921 LIST=7932 MEMORY=1g CPUS=1 ;;
 		*) die "Say which server: live or test." ;;
 	esac
-	NAME=masqpro-$1 DIR=$ROOT/$1
+	NAME=masqpro-$1 DIR=$ROOT/$1 SERVICE=masqpro-$1-service
 }
 
-exists() { docker container inspect "$NAME" &>/dev/null; }
-running() { [[ $(docker container inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null) == true ]]; }
+has_service() { [[ -f $DIR/service.env ]]; }
+
+exists() { docker container inspect "${1:-$NAME}" &>/dev/null; }
+running() { [[ $(docker container inspect -f '{{.State.Running}}' "${1:-$NAME}" 2>/dev/null) == true ]]; }
 
 rooms() {
 	curl -fs --max-time 5 "http://127.0.0.1:$LIST/api/getrooms" | grep -o '"roomid"' | wc -l || true
 }
 
-start() {
+service_image() { sed 's/masqpro-server:/masqpro-service:/' <<<"$1"; }
+
+# The private network of the server and its service, and the key with which they recognize each other.
+prepare_service() {
+	docker network inspect "$NAME" &>/dev/null || docker network create "$NAME" >/dev/null
+	if [[ ! -s $DIR/match-api.key ]]; then
+		(umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$DIR/match-api.key")
+	fi
+}
+
+start_server() {
 	[[ -f $DIR/image ]] || die "The $1 server has no version yet. Use: masqpro update $1 <image>"
 	running && { echo "The $1 server is already running."; return 0; }
 	local image
@@ -53,6 +67,11 @@ start() {
 	mkdir -p "$DIR"/{replays,room-logs,sync}
 	[[ -f $DIR/config.json ]] || docker run --rm "$image" cat config.json >"$DIR/config.json"
 	if exists; then docker rm -f "$NAME" >/dev/null; fi
+	local extra=()
+	if has_service; then
+		prepare_service
+		extra=(--network "$NAME" --network-alias server -v "$DIR/match-api.key:/run/secrets/match-api.key:ro")
+	fi
 	docker run -d --name "$NAME" --init --restart unless-stopped \
 		--memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPUS" --pids-limit 2000 --shm-size 512m \
 		--cap-drop ALL --security-opt no-new-privileges \
@@ -61,6 +80,7 @@ start() {
 		-v "$DIR/replays:/multirole/replays" \
 		-v "$DIR/room-logs:/multirole/room-logs" \
 		-v "$DIR/sync:/multirole/sync" \
+		"${extra[@]}" \
 		"$image" >/dev/null
 	# The first start downloads the cards.
 	local i
@@ -77,21 +97,70 @@ start() {
 	die "The $1 server did not start."
 }
 
-stop() {
-	running || { echo "The $1 server is not running."; return 0; }
-	if [[ ${2:-} == now ]]; then
-		docker stop -t 10 "$NAME" >/dev/null
-	else
-		echo "Waiting for $(rooms) rooms to end. No new rooms are accepted."
-		docker stop -t "$DRAIN" "$NAME" >/dev/null
+start_service() {
+	has_service || return 0
+	if running "$SERVICE"; then echo "The accounts service of the $1 server is already running."; return 0; fi
+	prepare_service
+	mkdir -p "$DIR/accounts"
+	if exists "$SERVICE"; then docker rm -f "$SERVICE" >/dev/null; fi
+	# User 0 of this Docker is the user "masqpro", the only one who can read the secrets. They are files, because
+	# "docker inspect" shows environment variables.
+	if docker run -d --name "$SERVICE" --init --restart unless-stopped --user 0:0 \
+		--memory 256m --memory-swap 256m --cpus 0.5 --pids-limit 200 --read-only --tmpfs /tmp \
+		--cap-drop ALL --security-opt no-new-privileges \
+		--network "$NAME" --network-alias service \
+		-v "$DIR/service.env:/run/secrets/service.env:ro" \
+		-v "$DIR/match-api.key:/run/secrets/match-api.key:ro" \
+		-v "$DIR/accounts:/service/data" \
+		"$(service_image "$(<"$DIR/image")")" >/dev/null; then
+		local i
+		for ((i = 0; i < 30; i++)); do
+			if docker exec "$SERVICE" node -e \
+				'fetch("http://127.0.0.1:8080/health").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' \
+				&>/dev/null; then
+				echo "The accounts service of the $1 server is running."
+				return 0
+			fi
+			sleep 1
+		done
+		docker logs --tail 20 "$SERVICE" 2>&1
 	fi
-	echo "The $1 server stopped."
+	docker rm -f "$SERVICE" >/dev/null 2>&1 || true
+	echo "The accounts service did not start. Duels work without it, but not sign-in, ranked and the bot." >&2
+	return 1
 }
+
+start() {
+	start_server "$1"
+	start_service "$1"
+}
+
+stop() {
+	if running; then
+		if [[ ${2:-} == now ]]; then
+			docker stop -t 10 "$NAME" >/dev/null
+		else
+			echo "Waiting for $(rooms) rooms to end. No new rooms are accepted."
+			docker stop -t "$DRAIN" "$NAME" >/dev/null
+		fi
+		echo "The $1 server stopped."
+	else
+		echo "The $1 server is not running."
+	fi
+	# After the server, which still sends it the results of the last duels.
+	if running "$SERVICE"; then
+		docker stop -t 10 "$SERVICE" >/dev/null
+		echo "The accounts service of the $1 server stopped."
+	fi
+}
+
+get_image() { docker image inspect "$1" &>/dev/null || docker pull "$1"; }
 
 update() {
 	local image=${2:-}
 	[[ -n $image ]] || die "Say which version: masqpro update $1 <image>"
-	docker image inspect "$image" &>/dev/null || docker pull "$image"
+	get_image "$image"
+	if has_service; then get_image "$(service_image "$image")"; fi
 	mkdir -p "$DIR"
 	if [[ -f $DIR/image && $(<"$DIR/image") != "$image" ]]; then cp "$DIR/image" "$DIR/previous"; fi
 	stop "$1" "${3:-}"
@@ -130,10 +199,14 @@ status() {
 		if running; then
 			echo "$name: $(docker container inspect -f 'running since {{.State.StartedAt}}, {{.RestartCount}} restarts' "$NAME"), $(rooms) rooms, version $(<"$DIR/image")"
 			docker stats --no-stream --format '  memory {{.MemUsage}}, CPU {{.CPUPerc}}, {{.PIDs}} threads' "$NAME"
+			if has_service && ! running "$SERVICE"; then echo "  accounts service: STOPPED"; fi
 		elif [[ -f $DIR/image ]]; then
 			echo "$name: stopped, version $(<"$DIR/image")"
 		else
 			echo "$name: not installed"
+		fi
+		if running "$SERVICE"; then
+			docker stats --no-stream --format '  accounts service: memory {{.MemUsage}}, CPU {{.CPUPerc}}' "$SERVICE"
 		fi
 	done
 	free -h | awk '/^Mem/ {print "VPS: " $7 " of memory available of " $2}'
@@ -175,19 +248,37 @@ secrets() {
 	ask_secret "Bot token" DISCORD_BOT_TOKEN
 	ask_secret "Client secret" DISCORD_CLIENT_SECRET
 	check_bot_token
+	local other=live
+	if [[ $1 == live ]]; then other=test; fi
+	if grep -qsxF "DISCORD_BOT_TOKEN=$DISCORD_BOT_TOKEN" "$ROOT/$other/service.env"; then
+		die "The $other server already uses this bot. Two copies of one bot answer twice. Nothing was changed."
+	fi
 	(
 		umask 077
+		# Other settings in the file, such as PUBLIC_URL, stay.
+		if has_service; then grep -v '^DISCORD_' "$DIR/service.env" || true; fi >"$DIR/service.env.new"
 		printf '%s=%s\n' DISCORD_APP_ID "$DISCORD_APP_ID" DISCORD_BOT_TOKEN "$DISCORD_BOT_TOKEN" \
-			DISCORD_CLIENT_SECRET "$DISCORD_CLIENT_SECRET" >"$DIR/service.env.new"
+			DISCORD_CLIENT_SECRET "$DISCORD_CLIENT_SECRET" >>"$DIR/service.env.new"
 	)
 	mv "$DIR/service.env.new" "$DIR/service.env"
 	echo "Discord accepted the bot token. Both values are saved for the $1 server."
+	echo "To use them: masqpro restart $1"
 }
 
 backup() {
-	local dest=$ROOT/backups file name paths=()
+	local dest=$ROOT/backups file name paths=() failed=
 	mkdir -p "$dest"
 	for name in live test; do
+		server "$name"
+		# A copy of the database file itself could be broken while the service writes to it.
+		if running "$SERVICE"; then
+			rm -f "$DIR/accounts/backup.db"
+			if docker exec "$SERVICE" node src/backup.ts /service/data/backup.db >/dev/null; then
+				paths+=("$name/accounts/backup.db")
+			else
+				failed+=" $name"
+			fi
+		fi
 		for file in config.json image previous replays; do
 			if [[ -e $ROOT/$name/$file ]]; then paths+=("$name/$file"); fi
 		done
@@ -200,6 +291,7 @@ backup() {
 	find "$dest" -name '*.tar.gz' -printf '%f\n' | sort -r | tail -n +$((KEEP_BACKUPS + 1)) |
 		while read -r name; do rm -- "$dest/$name"; done
 	echo "Saved $file ($(du -h "$file" | cut -f1))"
+	[[ -z $failed ]] || die "The accounts are NOT in this copy:$failed"
 }
 
 command=${1:-}
@@ -207,6 +299,13 @@ case $command in
 	status | backup) "$command" ;;
 	start | stop | update | back | cards | secrets) server "${2:-}"; "$command" "${@:2}" ;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
-	logs) server "${2:-}"; docker logs --tail "${3:-50}" "$NAME" 2>&1 ;;
+	logs)
+		server "${2:-}"
+		if [[ ${3:-} == service ]]; then
+			docker logs --tail "${4:-50}" "$SERVICE" 2>&1
+		else
+			docker logs --tail "${3:-50}" "$NAME" 2>&1
+		fi
+		;;
 	*) sed -n '3,/^$/s/^# \{0,1\}//p' "$0" ;;
 esac

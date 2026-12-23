@@ -50,9 +50,25 @@ sudo -iu masqpro server/masqpro status
 | `masqpro cards live` | Gets the newest cards, scripts and ban lists. New rooms use them. |
 | `masqpro update live <image>` | Changes the version, after the last duel. If the new one does not start, the old one returns. |
 | `masqpro back live` | Returns to the version before |
-| `masqpro backup` | Copies settings and replays to `backups`, and keeps the last 14 copies |
+| `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
+| `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies |
 
 `test` instead of `live` does the same for the test server.
+
+## The accounts service and the Discord bot
+
+They run in a second container beside a server, `masqpro-<server>-service`, only after `masqpro secrets <server>` and a
+restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup` handle both, and
+`masqpro logs live service` shows its log. If it fails, duels go on without sign-in, ranked and the bot.
+
+- **Secrets:** they are in `service.env` in the folder of the server, which only the user `masqpro` can read, and never
+  in a backup. Claude Code on this VPS runs as that same user: its instructions forbid reading the file, but no
+  technical barrier does.
+- **One bot, one server:** live and test can't have the same bot token, because both copies would answer.
+- **Key between the two:** `match-api.key` is made on the first start. They talk over a private network with no open
+  port.
+
+`test/vps/masqpro_test.sh` tests these commands with stand-ins, on a machine with Docker and no real server.
 
 ## Versions
 
