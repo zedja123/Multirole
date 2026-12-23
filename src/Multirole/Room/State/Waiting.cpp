@@ -248,6 +248,13 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::UpdateDeck
 	if(e.client.Position() == Client::POSITION_SPECTATOR)
 		return std::nullopt;
 	e.client.SetOriginalDeck(LoadDeck(e.main, e.side, e.master));
+	// The deck is only checked when getting ready, so a ready duelist that
+	// changes their deck has to get ready (and be checked) again.
+	if(e.client.Ready())
+	{
+		e.client.SetReady(false);
+		SendToAll(MakePlayerChange(e.client));
+	}
 	return std::nullopt;
 }
 
