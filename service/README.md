@@ -38,7 +38,8 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `GET /v1/history`, `GET /v1/ladder` | Matches of the player; best players |
 
 `match` is `{id, kind, opponent, opponentRating, format, host, port, room, ticket, expires}`: the client joins `room` with
-`ticket` as the password within `expires` seconds.
+`ticket` as the password within `expires` seconds. It is there until the match ends: a player who leaves the room before
+the duel has one minute to come back.
 
 ## Rules
 

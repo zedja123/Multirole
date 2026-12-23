@@ -42,7 +42,8 @@
 	],
 	"banlistProvider": {
 		"observedRepos": [
-			"banlists"
+			"banlists",
+			"custom"
 		],
 		"fileRegex": ".*\\.lflist\\.conf"
 	},
