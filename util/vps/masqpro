@@ -49,6 +49,8 @@ rooms() {
 	curl -fs --max-time 5 "http://127.0.0.1:$LIST/api/getrooms" | grep -o '"roomid"' | wc -l || true
 }
 
+get_image() { docker image inspect "$1" &>/dev/null || docker pull "$1"; }
+
 service_image() { sed 's/masqpro-server:/masqpro-service:/' <<<"$1"; }
 
 # The private network of the server and its service, and the key with which they recognize each other.
@@ -100,6 +102,16 @@ start_server() {
 start_service() {
 	has_service || return 0
 	if running "$SERVICE"; then echo "The accounts service of the $1 server is already running."; return 0; fi
+	local image
+	image=$(service_image "$(<"$DIR/image")")
+	if ! get_image "$image"; then
+		echo "The accounts service of this version could not be downloaded, or this version has none." >&2
+		echo "Duels work without it, but not sign-in, ranked and the bot." >&2
+		return 0
+	fi
+	if ! grep -q '"matchApi"' "$DIR/config.json"; then
+		echo "$DIR/config.json has no \"matchApi\" part, so ranked and challenge rooms will not work. See the README." >&2
+	fi
 	prepare_service
 	mkdir -p "$DIR/accounts"
 	if exists "$SERVICE"; then docker rm -f "$SERVICE" >/dev/null; fi
@@ -112,7 +124,7 @@ start_service() {
 		-v "$DIR/service.env:/run/secrets/service.env:ro" \
 		-v "$DIR/match-api.key:/run/secrets/match-api.key:ro" \
 		-v "$DIR/accounts:/service/data" \
-		"$(service_image "$(<"$DIR/image")")" >/dev/null; then
+		"$image" >/dev/null; then
 		local i
 		for ((i = 0; i < 30; i++)); do
 			if docker exec "$SERVICE" node -e \
@@ -153,8 +165,6 @@ stop() {
 		echo "The accounts service of the $1 server stopped."
 	fi
 }
-
-get_image() { docker image inspect "$1" &>/dev/null || docker pull "$1"; }
 
 update() {
 	local image=${2:-}
@@ -248,8 +258,8 @@ secrets() {
 	ask_secret "Bot token" DISCORD_BOT_TOKEN
 	ask_secret "Client secret" DISCORD_CLIENT_SECRET
 	check_bot_token
-	local other=live
-	if [[ $1 == live ]]; then other=test; fi
+	local other="live"
+	if [[ $1 == live ]]; then other="test"; fi
 	if grep -qsxF "DISCORD_BOT_TOKEN=$DISCORD_BOT_TOKEN" "$ROOT/$other/service.env"; then
 		die "The $other server already uses this bot. Two copies of one bot answer twice. Nothing was changed."
 	fi
@@ -268,6 +278,9 @@ secrets() {
 backup() {
 	local dest=$ROOT/backups file name paths=() failed=
 	mkdir -p "$dest"
+	# The accounts are in the copies.
+	chmod 700 "$dest"
+	umask 077
 	for name in live test; do
 		server "$name"
 		# A copy of the database file itself could be broken while the service writes to it.

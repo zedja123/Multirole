@@ -60,7 +60,11 @@ check "Enter keeps the token" "are saved" secrets test "" secret2
 check "other settings stay" $'PUBLIC_URL=https://example.org\nDISCORD_APP_ID=1523725249252687953\nDISCORD_BOT_TOKEN=good.tok-en_1\nDISCORD_CLIENT_SECRET=secret2' \
 	cat "$dir/service.env"
 
+check "settings from before the service" 'no "matchApi" part' m restart test
+echo '{"matchApi": {}}' >"$dir/config.json"
 check "restart starts the service" "accounts service of the test server is running" m restart test
+check "no warning with the right settings" "clean" bash -c \
+	'bash ../../util/vps/masqpro restart test 2>&1 | grep matchApi || echo clean'
 check "they reach each other with one key" "same key" curl -s --max-time 5 http://127.0.0.1:7921
 check "status" "accounts service: memory" m status
 check "no secret in docker inspect" "clean" bash -c \
@@ -70,6 +74,8 @@ check "the service has no open port" "[]" bash -c \
 check "logs of the service" "" m logs test service
 
 check "backup" "Saved" m backup
+check "only the owner reads the copies" "700 600" bash -c \
+	'echo $(stat -c %a "$MASQPRO_ROOT/backups" "$MASQPRO_ROOT"/backups/*.tar.gz)'
 files=$(tar tzf "$MASQPRO_ROOT"/backups/*.tar.gz)
 check "the copy has the accounts" "test/accounts/backup.db" echo "$files"
 check "the copy has no secret or key" "clean" bash -c "grep -E 'service.env|\\.key|accounts.db' <<<'$files' || echo clean"
@@ -82,6 +88,11 @@ check "back changes both" "accounts service of the test server is running" m bac
 check "the service has the old version" "masqpro-service:v1" docker inspect -f '{{.Config.Image}}' masqpro-test-service
 
 m stop test >/dev/null
+echo fake/masqpro-server:alone >"$dir/image"
+check "going back to a version without a service" "or this version has none" m start test
+check "that server runs" "test: running" m status
+m stop test >/dev/null
+echo fake/masqpro-server:v1 >"$dir/image"
 echo BREAK=1 >>"$dir/service.env"
 check "a broken service is reported" "Duels work without it" m start test
 check "and the server still runs" "test: running" m status

@@ -355,7 +355,8 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 			retry = setTimeout(() => void connect(Math.min(delayMs * 2, MAX_RETRY_MS)), delayMs);
 		}
 	}
-	await connect(config.retryMs ?? 5_000);
+	// Not awaited: the rest of the service starts even while Discord does not answer.
+	void connect(config.retryMs ?? 5_000);
 
 	return {
 		async stop() {

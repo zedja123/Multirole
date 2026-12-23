@@ -61,6 +61,9 @@ They run in a second container beside a server, `masqpro-<server>-service`, only
 restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup` handle both, and
 `masqpro logs live service` shows its log. If it fails, duels go on without sign-in, ranked and the bot.
 
+- **Settings of an older server:** `config.json` is copied from the image only on the first start. If `start` says that
+  it has no `matchApi` part, copy that part from the `config.json` of the new image
+  (`docker run --rm <image> cat config.json`), then restart.
 - **Secrets:** they are in `service.env` in the folder of the server, which only the user `masqpro` can read, and never
   in a backup. Claude Code on this VPS runs as that same user: its instructions forbid reading the file, but no
   technical barrier does.
