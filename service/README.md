@@ -24,6 +24,15 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 - `node src/backup.ts <file>` copies the database while the service runs.
 - `node src/ban.ts <name> <days>` keeps a player out of ranked matches.
 
+## Home page
+`src/home.ts` is the page at `/`, with its styles; `src/site.ts` serves the pictures and fonts in `site/` at `/site/<name>`. No scripts.
+The big button offers the file for the system of the visitor. The downloads are the list `DOWNLOADS`, beside the file of
+`DOWNLOAD_URL`: a `file` of `null` shows "Coming", and a name shows the link.
+The page names points of the Genesys list of a month: change the month with them.
+
+The characters are official card art of Konami without its background: I:P Masquerena (`ip1` to `ip3`), S:P Little Knight
+(`sp1`, `sp2`), W:P Fancy Ball (`wp`) and EM:P Meowmine (`em`). They are not under the licence of this repository.
+
 ## API of MASQPro
 
 JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<code>"}`.

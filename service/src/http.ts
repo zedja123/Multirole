@@ -2,10 +2,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Account, Accounts, WayBack } from "./accounts.ts";
 import type { Config } from "./config.ts";
 import type { Discord } from "./discord.ts";
+import { home } from "./home.ts";
 import type { Matches, QueueError } from "./matches.ts";
 import * as pages from "./pages.ts";
 import { PASS_SECONDS, signPass } from "./pass.ts";
 import { ladder, publicProfile } from "./profile.ts";
+import { siteFile } from "./site.ts";
 
 const MAX_BODY = 4096;
 
@@ -80,7 +82,13 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
     const [, first, second, third] = url.pathname.split("/");
 
     if (req.method !== "GET" && req.method !== "HEAD") return void html(405, pages.message("Not possible", "This page can only be read."));
-    if (url.pathname === "/") return void html(200, pages.home(config.downloadUrl, config.rankings.map(({ id, name }) => ({ name, players: ladder(accounts, id, 20) }))));
+    if (url.pathname === "/") {
+      const ladders = config.rankings.map(({ id, name }) => ({ id, name, players: ladder(accounts, id, 10) }));
+      const { publicUrl, downloadUrl } = config;
+      return void html(200, home({ publicUrl, downloadUrl, appId: config.discord.id, ladders, userAgent: req.headers["user-agent"] ?? "" }), {
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      });
+    }
     if (url.pathname === "/privacy") return void html(200, pages.privacy());
     if (first === "join" && second && third === undefined) return void html(200, pages.join(config.discord.id, config.downloadUrl));
     if (url.pathname === "/signin/callback") {
@@ -222,6 +230,16 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
           .writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" })
           .end(image);
       }
+      const file = (req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/site/") && siteFile(url.pathname.slice(6));
+      if (file)
+        return void res
+          .writeHead(200, {
+            "content-type": file.type,
+            "content-length": file.data.length,
+            "cache-control": "public, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+          })
+          .end(file.data);
       if (!url.pathname.startsWith("/v1/")) return await web(req, res, url);
       const answer = await api(req, url);
       sendJson(res, 200, answer);
