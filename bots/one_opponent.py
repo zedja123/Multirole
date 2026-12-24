@@ -30,6 +30,8 @@ HINT_SELECTMSG = 3
 PLAIN = {3, 5, 41, 61, 63, 65, 71, 72, 73, 74, 75, 76, 113, 114, 37, 13, 14, 19, 132, 140, 141, 142, 143}
 ABOUT_A_PLAYER = {SHUFFLE_HAND, 32, 39, SWAP_GRAVE_DECK, DRAW, DAMAGE, RECOVER, LPUPDATE, PAY_LPCOST}
 ABOUT_A_CARD = {54, 60, 62, 64}  # [code][place]: Set and the Summons
+# MASQPro's core has messages of its own for the Summons of a kind, in place of 62 and 63 (see decklight.patch). Some lack the place.
+SUMMONS_OF_A_KIND, SUMMONED_OF_A_KIND = range(200, 206), range(206, 212)
 # Lists of cards in questions about the boss's own cards: (bytes before the first list, [(bytes of an entry, place of the controller)]).
 QUESTIONS = {
 	11: (1, [(10, 4), (10, 4), (7, 4), (10, 4), (10, 4), (19, 4)]),  # idle command
@@ -116,7 +118,7 @@ class Side:
 class Table:
 	def __init__(self):
 		self.sides, self.out, self.view, self.last = {}, set(), 0, 0
-		self.hint = None
+		self.hint, self.arrived = None, None  # (arrived: whose Monster Zone the last card came to)
 		self.back = None  # Turns the bot's answer into the one for the server.
 
 	# ------------------------------------------------ seats
@@ -184,6 +186,8 @@ class Table:
 				sides[fc].take(fl, fs)
 			if tc in sides and not tl & OVERLAY:
 				sides[tc].put(tl, ts, record(code, tp))
+			if tl == MZONE:
+				self.arrived = tc
 		elif t == REMOVE_CARDS:
 			places = [struct.unpack_from("<BBII", raw, 5 + 10 * i) for i in range(u32.unpack_from(raw, 1)[0])]
 			for con, loc, seq, _ in sorted(places, key=lambda p: -p[2]):
@@ -243,8 +247,12 @@ class Table:
 
 	def one(self, raw):
 		t = raw[0]
-		if t in PLAIN:
+		if t in PLAIN or t in SUMMONED_OF_A_KIND:
 			return [raw]
+		if t in SUMMONS_OF_A_KIND:
+			if len(raw) < 15:
+				return [] if self.seat(self.arrived) is None else [raw]
+			return [] if self.seat(raw[5]) is None else [raw[:5] + self.place(raw, 5)]
 		if t in ABOUT_A_PLAYER or t in (UPDATE_DATA, UPDATE_CARD, HINT):
 			i = 2 if t == HINT else 1
 			seat = self.seat(raw[i])
