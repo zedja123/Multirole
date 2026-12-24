@@ -69,6 +69,10 @@ class Game:
 		deck = folder / "deck.ydk"
 		parts = ("#main", [c for c in r["main"] if c not in extra]), ("#extra", [c for c in r["main"] if c in extra]), ("!side", r["side"])
 		deck.write_text("".join(f"{name}\n" + "".join(f"{c}\n" for c in codes) for name, codes in parts))
+		# decklight looks for the cards here too, even without the search.
+		(folder / "root/external").mkdir(parents=True)
+		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
+			(folder / "root" / name).symlink_to(target)
 		return [DECKLIGHT / "product_join", "--host", SERVER, "--port", SERVER_PORT, "--roomid", r["room"], "--password", r["ticket"],
 		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
 		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
@@ -87,7 +91,7 @@ class Game:
 						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
 						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
-						                  "YGO_RS_CDB_DIR": str(CARDS / "databases")})
+						                  "YGO_RS_CDB_DIR": str(CARDS / "databases"), "YGO_ROOT": f"{folder}/root"})
 				joined, end = threading.Event(), []
 				reader = threading.Thread(target=self.read, args=(joined, end), daemon=True)
 				reader.start()

@@ -16,6 +16,7 @@ RUN mkdir -p /decklight/nets && cd /decklight && \
 	cp /src/rust/target/release/product_join /src/build/rust/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \
 	strip product_join *.so && \
 	cp /src/config/wsp/s1_lookup.json /src/LICENSE /src/NOTICE ./ && \
+	cp -r /src/third_party/tsoj-belief/lua_fixes lua_fixes && \
 	cp -r /src/data/cache/wsp_prior/public prior && \
 	cp -r /src/data/cache/onnx/ppoB40 nets/base
 
