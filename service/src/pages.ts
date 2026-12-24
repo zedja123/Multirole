@@ -62,6 +62,15 @@ export const code = (text: string) =>
 <p><strong>Only type it if you started this sign-in yourself.</strong> Never tell it to someone else: they could play with your account.</p>`,
   );
 
+export const backToApp = (link: string, text: string) =>
+  page(
+    "Go back to MASQPro",
+    `<p><a class="button" href="${e(link)}">Open MASQPro</a></p>
+<p>If it does not open, go to it yourself and type this code:</p>
+<p class="code">${e(text)}</p>
+<p><strong>Only do this if you started this sign-in yourself.</strong> Never tell the code to someone else: they could play with your account.</p>`,
+  );
+
 export const join = (appId: string, downloadUrl: string) =>
   page(
     "Your duel is ready",
