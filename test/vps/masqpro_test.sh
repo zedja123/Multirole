@@ -89,11 +89,29 @@ check "only the owner reads the copies" "700 600" bash -c \
 files=$(tar tzf "$MASQPRO_ROOT"/backups/*.tar.gz)
 check "the copy has the accounts" "test/accounts/backup.db" echo "$files"
 for name in 2020-01-0{1,2,3,4}-{070000,080000}; do touch "$MASQPRO_ROOT/backups/$name.tar.gz"; done
+sleep 1 # The names have seconds.
 MASQPRO_KEEP_BACKUPS=3 m backup >/dev/null
 # The last 3 are the two of today and the last of the 4th. The last 3 days are today, the 4th and the 3rd.
 check "old copies go, one of each day stays" "2020-01-03-080000.tar.gz 2020-01-04-080000.tar.gz 2" bash -c \
 	'cd "$MASQPRO_ROOT/backups"; echo 2020* $(ls | grep -vc ^2020)'
+check "no repository yet" "Say which repository" m offsite
+git init -q --bare -b main "$MASQPRO_ROOT/remote.git"
+sent() { git -C "$MASQPRO_ROOT/remote.git" ls-tree --name-only main; }
+check "the first copies go to the repository" "The repository has 3 days" m offsite "$MASQPRO_ROOT/remote.git"
+check "the last copy of each day" "2020-01-03-080000.tar.gz
+2020-01-04-080000.tar.gz" sent
+# As on a new server: the older copies are only in the repository.
 rm "$MASQPRO_ROOT"/backups/2020*
+check "again, without a name" "The repository has 3 days" m offsite
+check "a new server does not delete the old copies" "2020-01-03-080000.tar.gz" sent
+MASQPRO_KEEP_BACKUPS=2 m offsite >/dev/null
+check "days that are too old go" "2020-01-04-080000.tar.gz 2 1" bash -c \
+	'cd "$MASQPRO_ROOT/remote.git"; echo $(git ls-tree --name-only main | head -1) $(git ls-tree --name-only main | wc -l) $(git rev-list --count main)'
+mkdir "$MASQPRO_ROOT/again"
+git -C "$MASQPRO_ROOT/remote.git" show "main:$(sent | tail -1)" | tar xz -C "$MASQPRO_ROOT/again"
+check "a copy comes back" "config.json" ls "$MASQPRO_ROOT/again/test"
+check "a repository that can't be read" "Nothing was sent" m offsite "$MASQPRO_ROOT/nothing.git"
+rm "$MASQPRO_ROOT/offsite"
 check "the copy has no secret or key" "clean" bash -c "grep -E 'service.env|\\.key|accounts.db' <<<'$files' || echo clean"
 
 check "update changes both" "accounts service of the test server is running" m update test fake/masqpro-server:v2
