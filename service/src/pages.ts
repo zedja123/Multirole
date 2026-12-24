@@ -1,11 +1,8 @@
-import type { LadderEntry } from "./bot-backend.ts";
-
-const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const e = (text: string | number) => String(text).replace(/[&<>"']/g, (c) => escapes[c]!);
+import { e } from "./html.ts";
 
 const STYLE = `
-:root { color-scheme: dark light; --back: light-dark(#f6f5f3, #17181c); --text: light-dark(#1d1e22, #e9e8e6);
-  --soft: light-dark(#5b5d66, #a7a9b3); --line: light-dark(#d8d6d1, #34363f); --main: light-dark(#8a4b08, #e6a857); }
+:root { color-scheme: dark light; --back: light-dark(#f4eeff, #1d1033); --text: light-dark(#1d1033, #f4eeff);
+  --soft: light-dark(#5a4a78, #b9a8dc); --line: light-dark(#cdbdf0, #48268f); --main: light-dark(#48268f, #ffb21e); }
 body { margin: 0 auto; max-width: 36rem; padding: 3rem 1.25rem; font: 1.0625rem/1.6 system-ui, sans-serif;
   background: var(--back); color: var(--text); }
 h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
@@ -28,31 +25,6 @@ function page(title: string, body: string): string {
 <body><main><h1>${e(title)}</h1>
 ${body}</main><footer class="soft"><a href="/">MASQPro</a> · <a href="/privacy">Your data</a></footer></body></html>`;
 }
-
-export const home = (downloadUrl: string, ladders: { name: string; players: LadderEntry[] }[]) =>
-  page(
-    "MASQPro",
-    `<p>Yu-Gi-Oh! duels online, with official and custom cards.</p>
-<p><a class="button" href="${e(downloadUrl)}">Download MASQPro for Windows</a></p>
-<p class="soft">If you already have MASQPro, just start it: on Windows it updates by itself. For other systems, see <a href="https://github.com/zedja123/MASQPro#download">all downloads</a>.</p>
-<p>To play online, open MASQPro and sign in with Discord. LAN, duels against the computer, replays and the deck editor need no account.</p>
-${ladders
-  .map(
-    ({ name, players }) => `<h2>${e(name)} ladder</h2>
-${
-  players.length
-    ? `<table><tr><th>Player</th><th class="n">Rating</th><th class="n">Won</th><th class="n">Lost</th></tr>
-${players
-  .map(
-    (a) =>
-      `<tr><td>${a.position}. ${e(a.name)}</td><td class="n">${a.rating}</td><td class="n">${a.wins}</td><td class="n">${a.losses}</td></tr>`,
-  )
-  .join("\n")}</table>`
-    : `<p class="soft">Nobody is here yet. Players appear after 10 ranked matches.</p>`
-}`,
-  )
-  .join("\n")}`,
-  );
 
 export const code = (text: string) =>
   page(

@@ -375,6 +375,27 @@ test("pages and health", async () => {
   assert.equal((await fetch(`${url}/v1/signin/finish`, { method: "POST", body: "x".repeat(5000) })).status, 413);
 });
 
+test("home page", async () => {
+  const page = async (agent: string) => (await fetch(url, { headers: { "user-agent": agent } })).text();
+  const main = (html: string) => /class="button" href="([^"]+)"/.exec(html)![1]!.split("/").at(-1);
+  const windows = await page("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  assert.equal(main(windows), "MASQProSetup.exe");
+  assert.equal(main(await page("Mozilla/5.0 (Linux; Android 16; motorola edge)")), "MASQPro.apk");
+  assert.equal(main(await page("Mozilla/5.0 (X11; Ubuntu; Linux x86_64)")), "MASQPro-linux.deb");
+  assert.equal(main(await page("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X)")), "#download");
+  assert.equal(main(await page("curl/8")), "MASQProSetup.exe");
+
+  const files = new Set(windows.match(/\/site\/[\w.-]+\?\w+/g));
+  assert.ok(files.size > 14);
+  for (const file of files) {
+    const r = await web(file);
+    assert.equal(r.status, 200, file);
+    assert.match(r.headers.get("content-type")!, /^(image|font)\//);
+    assert.ok((await r.arrayBuffer()).byteLength > 0, file);
+  }
+  for (const path of ["/site/", "/site/nothing.webp", "/site/..%2fpackage.json", "/site/FONTS-LICENSE.txt"]) assert.equal((await web(path)).status, 404, path);
+});
+
 test("signing out and deleting the account", async () => {
   const second = await signIn("11", "ana");
   await api("POST", "/v1/signout", second);
