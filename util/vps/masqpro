@@ -18,6 +18,7 @@
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
 #   masqpro web stop
 #   masqpro backup                    Copies settings, replays and accounts
+#   masqpro offsite [<repository>]    Sends the last copy of each day to a private Git repository
 #
 # <server> is "live" or "test". The accounts service, with the Discord bot, runs beside a server
 # only after "masqpro secrets" for it. The other commands then handle both together.
@@ -488,8 +489,45 @@ backup() {
 	[[ -z $failed ]] || die "The accounts are NOT in this copy:$failed"
 }
 
+# Keeps the last copy of each of the last days in a private Git repository. It first gets what is there, so that a new
+# server does not replace the copies of a lost one.
+offsite() {
+	local saved=$ROOT/offsite remote dir day old file
+	if [[ -n ${1:-} ]]; then echo "$1" >"$saved"; fi
+	[[ -s $saved ]] || die "Say which repository: masqpro offsite git@github.com:<name>/<repository>.git"
+	remote=$(<"$saved")
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064
+	trap "rm -rf '$dir'" EXIT
+	# GitHub's key, from its documentation.
+	echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$dir/hosts"
+	export GIT_TERMINAL_PROMPT=0
+	export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/masqpro-backups -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o UserKnownHostsFile=$dir/hosts -o StrictHostKeyChecking=yes"
+	git clone -q --depth 1 "$remote" "$dir/copy" 2>&1 || die "The repository can't be read. Nothing was sent."
+	for file in $(find "$ROOT/backups" -name '*.tar.gz' -printf '%f\n' | sort -r | awk '!seen[substr($0, 1, 10)]++'); do
+		day=${file:0:10}
+		for old in "$dir/copy/$day"-*.tar.gz; do
+			if [[ -e $old ]]; then rm -- "$old"; fi
+		done
+		cp -- "$ROOT/backups/$file" "$dir/copy/"
+	done
+	find "$dir/copy" -maxdepth 1 -name '*.tar.gz' -printf '%f\n' | sort -r | tail -n +$((KEEP_BACKUPS + 1)) |
+		while read -r file; do rm -- "$dir/copy/$file"; done
+	compgen -G "$dir/copy/*.tar.gz" >/dev/null || die "There is no copy to send yet."
+	(
+		cd "$dir/copy"
+		# One commit without history, so that what is deleted here goes away there too.
+		git checkout -q --orphan new
+		git add -A
+		git -c user.name=masqpro -c user.email=masqpro@localhost commit -qm "Copies up to $(date +%Y-%m-%d)"
+		git push -q --force origin HEAD:main
+	) || die "The copies were NOT sent."
+	echo "Sent. The repository has $(find "$dir/copy" -maxdepth 1 -name '*.tar.gz' | wc -l) days."
+}
+
 command=${1:-}
 case $command in
+	offsite) offsite "${2:-}" ;;
 	status | backup) "$command" ;;
 	web) web "${@:2}" ;;
 	start | stop | update | back | cards | secrets | bots) server "${2:-}"; "$command" "${@:2}" ;;
