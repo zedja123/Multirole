@@ -53,25 +53,34 @@ bool Instance::SuitsBots() const noexcept
 		hi.extraRules == 0U && (hi.duelFlagsLow & (DUEL_RELAY | DUEL_3_COLUMNS_FIELD)) == 0U;
 }
 
+bool Instance::SuitsBoss() const noexcept
+{
+	constexpr uint32_t DUEL_MODE_MR5 = 0x2E800U;
+	const auto& hi = HostInfo();
+	return SuitsBots() && ctx.HasUsualBanlist() && hi.duelFlagsLow == DUEL_MODE_MR5 &&
+		hi.allowed <= YGOPro::ALLOWED_CARDS_OCG_TCG && hi.dontCheckDeckContent == 0U &&
+		hi.startingLP == 8000U && hi.startingDrawCount == 5U && hi.drawCountPerTurn == 1U;
+}
+
 std::optional<Context::FittedDeck> Instance::FitDeck(Context::FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept
 {
 	return ctx.FitDeck(std::move(deck), spares);
 }
 
-void Instance::InviteBot(std::string name, std::string ticket) noexcept
+void Instance::InviteBot(BotInfo bot, std::string ticket) noexcept
 {
 	std::scoped_lock lock(mBotInvite);
-	botInvite.emplace(std::move(ticket), std::move(name));
+	botInvite.emplace(std::move(ticket), std::move(bot));
 }
 
-std::optional<std::string> Instance::TakeBotInvite(std::string_view ticket) noexcept
+std::optional<Instance::BotInfo> Instance::TakeBotInvite(std::string_view ticket) noexcept
 {
 	std::scoped_lock lock(mBotInvite);
 	if(!botInvite || botInvite->first != ticket || Started())
 		return std::nullopt;
-	auto name = std::move(botInvite->second);
+	auto bot = std::move(botInvite->second);
 	botInvite.reset();
-	return name;
+	return bot;
 }
 
 void Instance::Hold(std::chrono::seconds time) noexcept

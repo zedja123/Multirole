@@ -13,6 +13,8 @@ import sign_in_test as si
 KICK = 0x24
 NAME = "Bot (bot)"
 FINE = dict(main=mt.MAIN, side=[])
+# Of the list "2026.11 Match test".
+LIST = 0x7dfcee6a ^ ((mt.BANNED << 18 | mt.BANNED >> 14) ^ (mt.BANNED << 27 | mt.BANNED >> 5)) & 0xFFFFFFFF
 SPARES = [mt.MAIN[0], *mt.VANILLA[14:20]]  # The first one can't help: the deck has three of it.
 
 
@@ -115,6 +117,27 @@ def main():
 		b.send(mt.SURRENDER)
 		a.wait("DUEL_END", "SIDE", "GAME")
 		print("ok     a duel against the bot")
+
+		boss_deck = dict(main=[C] * 41, side=[])
+		for change in (dict(_0=0), dict(_1=7), dict(_6=4000), dict(_7=6), dict(_16=0x2F800)):
+			usual, usual_room = info(**dict(_0=LIST) | change)
+			assert ask(usual_room, "decks", decks=[boss_deck | dict(boss=True), FINE])[1]["decks"] == [None, FINE], change
+			assert invite(usual_room, boss=True) == (409, "no_bots_here"), change
+			usual.leave()
+		a, room = info(_0=LIST)
+		assert ask(room, "decks", decks=[boss_deck, boss_deck | dict(boss=True)])[1]["decks"] == [None, boss_deck]
+		b = enter(room, invite(room, boss=True))
+		b.deck(main=boss_deck["main"], side=[])
+		b.send(mt.READY)
+		a.deck(side=[])
+		a.send(mt.READY)
+		a.settle()
+		a.send(0x25)
+		start = [p.wait("GAME", accept=lambda m: m[1] == 4) for p in (a, b)]
+		assert [m[2] & 0xF for m in start] == [0, 1], "the player goes first"
+		assert not any(m[0] in (mt.S["ASK_RPS"], mt.S["ASK_TURN"]) for p in (a, b) for m in p.log)
+		b.leave()
+		print("ok     a boss plays its own deck in rooms with its rules, and the player goes first")
 
 		tags, tag = info(_13=2, _14=2)
 		speeds, speed = info(_16=0x400000)

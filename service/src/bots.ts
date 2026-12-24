@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { Account } from "./accounts.ts";
-import { type Deck, type GameServer, MultiroleError } from "./multirole.ts";
+import { type AskedDeck, type Deck, type GameServer, MultiroleError } from "./multirole.ts";
 
 interface Bot extends Deck {
   id: string;
-  /** Up to 15 characters. */
+  /** Up to 15 characters, 14 for a boss. */
   name: string;
+  /** Plays its own deck in any case, with its own rules. See docs/bots.md. */
+  boss?: boolean;
 }
 
 interface Answer {
@@ -38,10 +40,10 @@ export class Bots {
   }
 
   /** The bots, and which of them have a deck for this room. */
-  async list(host: Account, room: number): Promise<{ id: string; name: string; fits: boolean }[]> {
+  async list(host: Account, room: number): Promise<{ id: string; name: string; boss: boolean; fits: boolean }[]> {
     const { bots, spares } = await this.#bots();
-    const decks = await ask(this.#multirole.fitDecks(room, host.name, bots.map(({ main, side }) => ({ main, side })), spares));
-    return bots.map(({ id, name }, i) => ({ id, name, fits: Boolean(decks[i]) }));
+    const decks = await ask(this.#multirole.fitDecks(room, host.name, bots.map(asked), spares));
+    return bots.map(({ id, name, boss = false }, i) => ({ id, name, boss, fits: Boolean(decks[i]) }));
   }
 
   /** Sends a bot to the room. It is there some seconds later. */
@@ -49,12 +51,12 @@ export class Bots {
     const { bots, spares } = await this.#bots();
     const bot = bots.find((b) => b.id === id);
     if (!bot) throw new BotFailure("no_such_bot");
-    const [deck] = await ask(this.#multirole.fitDecks(room, host.name, [{ main: bot.main, side: bot.side }], spares));
+    const [deck] = await ask(this.#multirole.fitDecks(room, host.name, [asked(bot)], spares));
     if (!deck) throw new BotFailure("deck_refused");
     const ticket = randomBytes(14).toString("base64url");
     // Nobody can have this name: those of Discord have no spaces.
-    const name = `Bot ${bot.name}`;
-    await ask(this.#multirole.inviteBot(room, host.name, name, ticket));
+    const name = `${bot.boss ? "Boss" : "Bot"} ${bot.name}`;
+    await ask(this.#multirole.inviteBot(room, host.name, name, ticket, Boolean(bot.boss)));
     // A second bot for the same account ends the first one.
     const r = await this.#call("/play", { bot: id, name, room, ticket, owner: String(host.id), ...deck });
     if (r.status === 503) throw new BotFailure("bots_full");
@@ -75,6 +77,10 @@ export class Bots {
       throw new BotFailure("bots_off");
     }
   }
+}
+
+function asked({ main, side, boss }: Bot): AskedDeck {
+  return boss ? { main, side, boss } : { main, side };
 }
 
 async function ask<T>(answer: Promise<T>): Promise<T> {

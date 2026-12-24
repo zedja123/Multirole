@@ -30,6 +30,11 @@ export interface Deck {
   side: number[];
 }
 
+/** That of a boss is not changed to fit the room. */
+export interface AskedDeck extends Deck {
+  boss?: boolean;
+}
+
 /** Multirole answered, and said no. */
 export class MultiroleError extends Error {
   reason: string;
@@ -44,8 +49,8 @@ export interface GameServer {
   state(): Promise<MultiroleState>;
   confirm(id: string): Promise<void>;
   /** For the account that hosts the room, see docs/bots.md. */
-  fitDecks(room: number, host: string, decks: Deck[], spares: number[]): Promise<(Deck | null)[]>;
-  inviteBot(room: number, host: string, name: string, ticket: string): Promise<void>;
+  fitDecks(room: number, host: string, decks: AskedDeck[], spares: number[]): Promise<(Deck | null)[]>;
+  inviteBot(room: number, host: string, name: string, ticket: string, boss: boolean): Promise<void>;
 }
 
 /** The match endpoint of Multirole, see docs/matches.md. */
@@ -84,8 +89,8 @@ export function connectMultirole(url: string, key: string): GameServer {
       await call("DELETE", `/v1/matches/${id}`);
     },
     fitDecks: async (room, host, decks, spares) => (await call("POST", `/v1/rooms/${room}/decks`, { host, decks, spares })).decks,
-    async inviteBot(room, host, name, ticket) {
-      await call("POST", `/v1/rooms/${room}/bot`, { host, name, ticket });
+    async inviteBot(room, host, name, ticket, boss) {
+      await call("POST", `/v1/rooms/${room}/bot`, { host, name, ticket, boss });
     },
   };
 }

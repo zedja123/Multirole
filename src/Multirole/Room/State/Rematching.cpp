@@ -48,6 +48,8 @@ StateOpt Context::operator()(State::Rematching& s, const Event::Rematch& e) noex
 			SendToAll(MakeDuelStart());
 			if(hostInfo.IsMultiplayer())
 				return StartMultiplayerDuel();
+			if(HasBoss())
+				return StartBossDuel();
 			return State::ChoosingTurn{s.turnChooser};
 		}
 	}
