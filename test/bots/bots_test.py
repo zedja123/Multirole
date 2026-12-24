@@ -2,7 +2,7 @@
 """Whole duels in rooms of a real server: a player signs in, hosts a room, asks the service for a bot (bots/), and plays
 against it. The player is the same program as the bot, behind a proxy that signs it in like the client does.
 
-  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 100]
+  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 200]
 
 <DECKLIGHT> is the folder /decklight of the image of bots/, and <cards> the folder "sync" of a server that ran before.
 Needs node, and `npm ci` in service/.
@@ -10,6 +10,7 @@ Needs node, and `npm ci` in service/.
 import argparse
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -126,14 +127,14 @@ def main():
 	p.add_argument("build", type=Path)
 	p.add_argument("decklight", type=Path)
 	p.add_argument("cards", type=Path)
-	p.add_argument("--seconds", type=int, default=100, help="longest time for the duels")
+	p.add_argument("--seconds", type=int, default=200, help="longest time for the duels")
 	a = p.parse_args()
 	work = Path(tempfile.mkdtemp(prefix="bots_test."))
 	threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", st.DISCORD), st.Discord).serve_forever, daemon=True).start()
 	processes, hosts = [start_server(a.build, work, a.cards.resolve())], []
 	bots_log = work / "bots.log"
 	try:
-		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--conf-skip 0")  # No pauses to think.
+		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--search-budget 5")  # Little search, and no pauses to think.
 		processes.append(subprocess.Popen([sys.executable, ROOT / "bots/play.py"], env=env, stdout=open(bots_log, "w"), stderr=subprocess.STDOUT))
 		env = dict(os.environ, PORT=str(st.PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
 		           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{st.DISCORD}", GAME_PORT=str(mt.ROOMS), CARDS_REPO="",
@@ -175,6 +176,8 @@ def main():
 			# decklight's import of the replay, which nobody uses, does not know every message.
 			assert all("cannot import the replay" in line for line in h.out.read_text().splitlines() if "ALERT" in line), h.out
 		print("ok     no refused moves")
+		assert re.search(r"searched=[1-9]", text), text
+		print("ok     the search works")
 	finally:
 		for h in hosts:
 			h.leave()

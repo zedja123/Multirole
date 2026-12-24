@@ -21,9 +21,9 @@ HERE = Path(__file__).parent
 DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
 CARDS = Path(os.environ.get("CARDS", "/cards"))  # The folder "sync" of the server.
 SERVER, SERVER_PORT = os.environ.get("GAME_SERVER", "server:7911").rsplit(":", 1)
-MAX_BOTS = int(os.environ.get("MAX_BOTS", 4))
-# Without the search: only the trained policy plays. See README.md.
-OPTIONS = os.environ.get("BOT_OPTIONS", "--conf-skip 0 --think 0.2,0.6").split()
+MAX_BOTS = int(os.environ.get("MAX_BOTS", 1))
+# The search thinks for at most a minute in each turn. See README.md.
+OPTIONS = os.environ.get("BOT_OPTIONS", "--search-budget 60 --think 0.2,0.6").split()
 LOAD_SECONDS, GAME_SECONDS = 90, 3 * 3600
 MAX_BODY = 1 << 16
 
@@ -69,7 +69,7 @@ class Game:
 		deck = folder / "deck.ydk"
 		parts = ("#main", [c for c in r["main"] if c not in extra]), ("#extra", [c for c in r["main"] if c in extra]), ("!side", r["side"])
 		deck.write_text("".join(f"{name}\n" + "".join(f"{c}\n" for c in codes) for name, codes in parts))
-		# decklight looks for the cards here too, even without the search.
+		# The search looks for the cards here.
 		(folder / "root/external").mkdir(parents=True)
 		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
 			(folder / "root" / name).symlink_to(target)
@@ -115,6 +115,9 @@ class Game:
 				pass  # Its record of the duel is thrown away anyway, and players leave and remove bots.
 			elif "ALERT" in line or "panicked" in line:
 				log(self.id, line.strip()[:500])
+			elif line.startswith("product_join: game "):
+				counts = re.findall(r"\b(turns \d+|(?:decisions|searched|det_skip|clock_fallbacks)=\d+)", line)
+				log(self.id, "duel over:", *counts)
 			elif line.startswith("product_join: client exit"):
 				end.append(line.strip().partition(" (")[2].rstrip(")"))
 		joined.set()
