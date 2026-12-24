@@ -25,7 +25,8 @@ public:
 private:
 	class Connection;
 
-	boost::asio::ip::tcp::acceptor acceptor;
+	boost::asio::io_context& ioCtx;
+	boost::asio::ip::tcp::acceptor acceptor; // Has a strand of its own, with the timer.
 	boost::asio::steady_timer serializeTimer;
 	Lobby& lobby;
 	std::shared_ptr<const std::string> serialized;

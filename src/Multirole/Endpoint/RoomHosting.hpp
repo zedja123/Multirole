@@ -62,7 +62,7 @@ private:
 	Lobby& lobby;
 	std::string passKey;
 	bool passRequired{false};
-	boost::asio::ip::tcp::acceptor acceptor;
+	boost::asio::ip::tcp::acceptor acceptor; // Has a strand of its own.
 
 	void DoAccept();
 };
