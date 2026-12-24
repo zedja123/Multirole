@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""masqpro-release - Uploads the files of a MASQPro version from this VPS to GitHub. Run it as the user "masqpro".
+
+  masqpro-release token                              Asks for the GitHub token and saves it
+  masqpro-release draft <version> <commit> <folder>  Makes a draft release with the files of the folder
+  masqpro-release add <version> <folder>             Adds files that a published release does not have yet
+
+It never publishes, replaces a published file or deletes one: Miguel opens the draft on GitHub and presses "Publish".
+The folder has the files and SHA256, the list that sha256sum writes. Only listed files are uploaded. "notes.md" in the
+folder, if there is one, becomes the text of the draft.
+"""
+import getpass
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = pathlib.Path(os.environ.get("MASQPRO_ROOT", pathlib.Path.home() / "server"))
+TOKEN = ROOT / "github-release-token"
+API = os.environ.get("MASQPRO_GITHUB_API", "https://api.github.com")
+UPLOADS = os.environ.get("MASQPRO_GITHUB_UPLOADS", "https://uploads.github.com")
+REPOSITORY = "/repos/zedja123/MASQPro"
+# The permanent links of the website, the bot and the updates lead to these names in the latest release.
+NAMES = {
+    "MASQPro.zip", "MASQProSetup.exe", "MASQPro.apk", "MASQPro-linux.deb", "MASQPro-linux.AppImage",
+    "MASQPro-linux.zip", "MASQPro-macos.dmg", "MASQPro-macos.zip", "MASQPro-ios.ipa",
+}
+
+
+def ask(method, url, token, body=None, headers=None, timeout=60):
+    """The answer of GitHub, or its error code."""
+    request = urllib.request.Request(url, data=body, method=method, headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "masqpro-release",
+        **(headers or {}),
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
+            return json.loads(reply.read() or "null")
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (urllib.error.URLError, OSError) as error:
+        sys.exit(f"GitHub does not answer ({error}). Run the same command again: finished files are not sent twice.")
+
+
+def checked(answer, what):
+    if isinstance(answer, int):
+        hint = {401: "the token is wrong or has expired", 403: "the token lacks Contents: Read and write",
+                404: "the token can't reach MASQPro"}.get(answer, "see githubstatus.com")
+        sys.exit(f"{what}: GitHub answered {answer}, {hint}.")
+    return answer
+
+
+def save_token():
+    token = getpass.getpass("GitHub token (nothing is shown): ").strip()
+    # An older kind of token (ghp_) opens every repository of the account.
+    if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+        sys.exit("This is not a fine-grained token (github_pat_...). Nothing was changed.")
+    checked(ask("GET", f"{API}{REPOSITORY}/releases?per_page=1", token), "Nothing was changed")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    new = TOKEN.with_suffix(".new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+        file.write(token)
+    new.replace(TOKEN)
+    print("GitHub accepted the token. It is saved.")
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while block := file.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def read_folder(folder):
+    """{name: SHA-256} of the files, after comparing each with the list."""
+    files = {}
+    if not (folder / "SHA256").is_file():
+        sys.exit(f"{folder} has no SHA256 list. Nothing was sent.")
+    for line in (folder / "SHA256").read_text().splitlines():
+        want, name = line.split(maxsplit=1)
+        name = name.lstrip("*")
+        if name not in NAMES:
+            sys.exit(f"{name} is not a file of a release. Nothing was sent.")
+        if not (folder / name).is_file() or sha256(folder / name) != want:
+            sys.exit(f"{name} is missing or damaged. Nothing was sent.")
+        files[name] = want
+    if not files:
+        sys.exit("The list is empty. Nothing was sent.")
+    return files
+
+
+def find_release(version, token):
+    for page in range(1, 4):
+        found = checked(ask("GET", f"{API}{REPOSITORY}/releases?per_page=100&page={page}", token), "Nothing was sent")
+        for release in found:
+            if release["tag_name"] == version:
+                return release
+        if len(found) < 100:
+            break
+    return None
+
+
+def get_assets(release, token):
+    url = f"{API}{REPOSITORY}/releases/{release['id']}/assets?per_page=100"
+    return {asset["name"]: asset for asset in checked(ask("GET", url, token), "The files can't be read")}
+
+
+def upload(release, folder, files, token):
+    if not release["upload_url"].startswith(UPLOADS + "/"):
+        sys.exit("GitHub named an unknown address for the files. Nothing was sent.")
+    assets = get_assets(release, token)
+    for name, want in files.items():
+        asset = assets.get(name)
+        if asset and asset["state"] == "uploaded" and asset.get("digest") == f"sha256:{want}":
+            print(f"{name}: already there")
+            continue
+        if asset:
+            if not release["draft"]:
+                sys.exit(f"{name} is already published with other content. It was not changed.")
+            url = f"{API}{REPOSITORY}/releases/assets/{asset['id']}"
+            answer = ask("DELETE", url, token)
+            if isinstance(answer, int):
+                checked(answer, f"{name} can't be replaced in the draft")
+        url = release["upload_url"].split("{")[0] + "?" + urllib.parse.urlencode({"name": name})
+        with open(folder / name, "rb") as file:
+            checked(ask("POST", url, token, file, {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str((folder / name).stat().st_size),
+            }, timeout=600), f"{name} was not sent")
+        print(f"{name}: sent")
+    # GitHub counts the SHA-256 a little later than it takes the file.
+    for _ in range(12):
+        assets = get_assets(release, token)
+        waiting = [name for name in files if not assets.get(name, {}).get("digest")]
+        if not waiting:
+            break
+        time.sleep(float(os.environ.get("MASQPRO_WAIT", 5)))
+    wrong = [name for name, want in files.items() if assets.get(name, {}).get("digest") != f"sha256:{want}"]
+    if wrong:
+        sys.exit(f"NOT correct at GitHub: {', '.join(wrong)}. Do not publish.")
+    missing = sorted(NAMES - assets.keys())
+    if missing:
+        print(f"Not in this release, so their permanent links would not work: {', '.join(missing)}")
+    print(f"All {len(files)} files are correct at GitHub.")
+
+
+def main():
+    arguments = sys.argv[1:]
+    if arguments == ["token"]:
+        return save_token()
+    if not (len(arguments) == 4 and arguments[0] == "draft" or len(arguments) == 3 and arguments[0] == "add"):
+        sys.exit(__doc__)
+    version, folder = arguments[1], pathlib.Path(arguments[-1])
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        sys.exit("The version is a number such as 1.0.21.")
+    if not TOKEN.is_file():
+        sys.exit("There is no token yet: masqpro-release token")
+    token = TOKEN.read_text().strip()
+    files = read_folder(folder)
+    release = find_release(version, token)
+    if arguments[0] == "add":
+        if not release or release["draft"]:
+            sys.exit(f"{version} is not published. Nothing was sent.")
+        return upload(release, folder, files, token)
+    if not re.fullmatch(r"[0-9a-f]{40}", arguments[2]):
+        sys.exit("The commit needs its 40 characters.")
+    if release and not release["draft"]:
+        sys.exit(f"{version} is already published. Nothing was sent.")
+    if release and release["target_commitish"] != arguments[2]:
+        sys.exit(f"The draft of {version} belongs to another commit. Delete it at GitHub first. Nothing was sent.")
+    if not release:
+        notes = folder / "notes.md"
+        release = checked(ask("POST", f"{API}{REPOSITORY}/releases", token, json.dumps({
+            "tag_name": version, "target_commitish": arguments[2], "name": f"MASQPro {version}", "draft": True,
+            "body": notes.read_text() if notes.is_file() else "",
+        }).encode()), "The draft was not made")
+    upload(release, folder, files, token)
+    print(f"The draft waits for Miguel: {release['html_url']}")
+
+
+if __name__ == "__main__":
+    main()
