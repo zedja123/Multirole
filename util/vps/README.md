@@ -98,6 +98,25 @@ serves one server: the command moves it when it is used with the other server.
 
 `test/vps/masqpro_test.sh` tests these commands with stand-ins, on a machine with Docker and no real server.
 
+## Releases of the game
+
+`util/vps/masqpro-release` (copy it beside `masqpro`) uploads the files of a MASQPro version from this VPS to GitHub, so
+that no phone or slow connection damages them. It makes a **draft**. Players see nothing until Miguel opens the draft and
+presses "Publish".
+
+| Command | What it does |
+|---|---|
+| `masqpro-release token` | Asks for the GitHub token, checks it and saves it |
+| `masqpro-release draft 1.0.21 <commit> <folder>` | Compares the files with the list `SHA256` in the folder, uploads them and checks them at GitHub |
+| `masqpro-release add 1.0.20 <folder>` | Adds files that a published release does not have. It never replaces one |
+
+The token is a [fine-grained one](https://github.com/settings/personal-access-tokens/new), only for the repository
+`MASQPro`, with the permission **Contents: Read and write** and an end date. That permission also lets its owner change the
+code of MASQPro and publish releases: the command does neither, but whoever reads the file `github-release-token` could.
+Claude Code on this VPS runs as the same user, as with the other secrets. Delete the token at GitHub to end its use.
+
+`test/vps/release_test.py` tests it with a stand-in for GitHub.
+
 ## Versions
 
 The `vps-image` workflow builds one version for each change of `master` and of the `test/` branches, with the core of
