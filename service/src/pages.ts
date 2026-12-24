@@ -34,7 +34,7 @@ export const home = (downloadUrl: string, ladders: { name: string; players: Ladd
     "MASQPro",
     `<p>Yu-Gi-Oh! duels online, with official and custom cards.</p>
 <p><a class="button" href="${e(downloadUrl)}">Download MASQPro for Windows</a></p>
-<p class="soft">The first time you open it, accept the update to get the newest version. If you already have MASQPro, just start it: it updates by itself.</p>
+<p class="soft">If you already have MASQPro, just start it: on Windows it updates by itself. For other systems, see <a href="https://github.com/zedja123/MASQPro#download">all downloads</a>.</p>
 <p>To play online, open MASQPro and sign in with Discord. LAN, duels against the computer, replays and the deck editor need no account.</p>
 ${ladders
   .map(

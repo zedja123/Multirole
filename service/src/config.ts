@@ -35,7 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.PORT || 8080),
     database: env.DATABASE || "data/service.db",
     publicUrl,
-    downloadUrl: env.DOWNLOAD_URL || "https://github.com/zedja123/MASQPro/raw/master/installer/Output/MASQProSetup.exe",
+    downloadUrl: env.DOWNLOAD_URL || "https://github.com/zedja123/MASQPro/releases/latest/download/MASQProSetup.exe",
     game: { host: env.GAME_HOST || new URL(publicUrl).hostname, port: Number(env.GAME_PORT || 7911) },
     multirole: {
       url: env.MULTIROLE_URL || "http://server:7980",
