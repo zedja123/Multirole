@@ -1,4 +1,4 @@
-# Duels with 3 or 4 players (MASQPro Domain)
+# Duels with 3 or 4 players (MASQPro Domain, and 2 or 3 players against a boss)
 
 Every player for themselves, single duels, 8000 LP by default, only with a Domain banlist. The rules are in the
 core (MASQPro `docs/domain/multiplayer_stage2.md`); this page is what the server does and what a client must do.
@@ -21,6 +21,18 @@ refused with a text.
   room is for 3 or 4 players. Update MASQPro to join it." The shared version number does not change.
 - Seats and the first player are drawn before every duel, rematches included: no rock-paper-scissors and no
   choice of turn.
+
+### Against a boss
+
+With the duel flag `0x8000000000` (`DUEL_BOSS`) as well, the players are a team against a boss (docs/bots.md). Everything on this
+page applies, except:
+
+- `t0Count` = players + 1. The last position is for the boss, and only for the boss.
+- The server sets the rules: current rules, 8000 LP, 5 cards, 1 draw, single duel, decks are checked, cards of the OCG and TCG, any
+  ban list except those of Domain and Genesys (with another one, both flags are cleared).
+- The order of the players is drawn, but the boss always has the second seat. In the core it has a turn after each player, and
+  starts with 8000 LP for each of them. `MSG_START` has its LP. The header of a replay has only the LP of a player.
+- `MSG_WIN`: 0 when the players win together, 1 when the boss wins. The duel ends when the boss or the last player is out.
 
 ## Messages
 
@@ -57,3 +69,4 @@ responses of the YRP are entries `1 [u16 length][data]` or `2 [seat][reason]` fo
 ## Tests
 
 `test/multiplayer/server_test.py` starts the server and plays whole duels over the network (see its first lines).
+`test/bots/team_test.py` does so with a team against the real bot of the boss.

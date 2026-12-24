@@ -8,6 +8,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
   that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
+- `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 and 3 players.
 - `decklight.patch`: our changes to decklight. It ignores the messages of MASQPro for the animations of summons, accepts another duel
   after a single one, chooses rock, paper or scissors by chance, and goes on without the search if that fails.
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
@@ -38,4 +39,5 @@ The source is the commit in the `Dockerfile` with `decklight.patch`.
 
 ## Tests
 
-`test/matches/bot_test.py`: the way into the room. `test/bots/bots_test.py`: whole duels with all the parts.
+`test/matches/bot_test.py`: the way into the room. `test/bots/bots_test.py`: whole duels with all the parts. `test/bots/team_test.py`:
+the same with 2 and 3 players against the boss. `test/bots/one_opponent_test.py`: what the boss is told there, without a server.
