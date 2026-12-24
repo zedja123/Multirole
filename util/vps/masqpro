@@ -119,8 +119,9 @@ start_service() {
 	prepare_service
 	mkdir -p "$DIR/accounts"
 	if exists "$SERVICE"; then docker rm -f "$SERVICE" >/dev/null; fi
-	local extra=()
-	if [[ -f $DIR/domain ]]; then extra=(-e "PUBLIC_URL=https://$(<"$DIR/domain")"); fi
+	# The port that players use: with another one, the client neither shows who the player is nor finds ranked rooms.
+	local extra=(-e "GAME_PORT=$ROOMS")
+	if [[ -f $DIR/domain ]]; then extra+=(-e "PUBLIC_URL=https://$(<"$DIR/domain")"); fi
 	# User 0 of this Docker is the user "masqpro", the only one who can read the secrets. They are files, because
 	# "docker inspect" shows environment variables.
 	if docker run -d --name "$SERVICE" --init --restart unless-stopped --user 0:0 \
