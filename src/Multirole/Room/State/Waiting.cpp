@@ -153,7 +153,10 @@ StateOpt Context::operator()(State::Waiting& /*unused*/, const Event::Ready& e) 
 		value = false;
 	if(value)
 	{
-		if(auto error = CheckDeck(*e.client.OriginalDeck()); error)
+		// The rules for decks are not for a boss, but its cards must exist.
+		const auto& deck = *e.client.OriginalDeck();
+		const bool exempt = e.client.IsBoss() && deck.Error() == 0U;
+		if(auto error = exempt ? nullptr : CheckDeck(deck); error)
 		{
 			e.client.Send(*error);
 			value = false;
@@ -289,6 +292,8 @@ StateOpt Context::operator()(State::Waiting& s, const Event::TryStart& e) noexce
 	SendToAll(MakeDuelStart());
 	if(hostInfo.IsMultiplayer())
 		return StartMultiplayerDuel();
+	if(HasBoss())
+		return StartBossDuel();
 	return State::RockPaperScissor{};
 }
 

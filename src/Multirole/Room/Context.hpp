@@ -86,6 +86,9 @@ public:
 	// can call it.
 	std::optional<FittedDeck> FitDeck(FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept;
 
+	// Whether there is a banlist, and not that of the Domain format.
+	bool HasUsualBanlist() const noexcept;
+
 	/*** STATE AND EVENT HANDLERS ***/
 	// State/ChoosingTurn.cpp
 	StateOpt operator()(State::ChoosingTurn& s) noexcept;
@@ -254,6 +257,10 @@ private:
 	/*** STATE SPECIFIC FUNCTIONS ***/
 	// State/ChoosingTurn.cpp
 	StateVariant StartDuel(bool team1GoesFirst) noexcept;
+	// Whether one of the duelists is a boss (MASQPro), see docs/bots.md.
+	bool HasBoss() const noexcept;
+	// The player goes first, without rock, paper, scissors.
+	StateVariant StartBossDuel() noexcept;
 	// State/Dueling.cpp
 	State::Dueling MakeDueling(const std::array<uint8_t, 2U>& currentPos) const;
 	// Domain with 3-4 players: draws the seats and who goes first.

@@ -44,7 +44,7 @@ const discord = createServer(async (req, res) => {
 const rooms = new Map<string, any>();
 let results: any[] = [];
 let refuse = false;
-const invitations: { name: string; ticket: string }[] = [];
+const invitations: { name: string; ticket: string; boss: boolean }[] = [];
 const multirole = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
@@ -56,7 +56,7 @@ const multirole = createServer(async (req, res) => {
     const { host, decks, spares, ...invitation } = JSON.parse(body);
     if (host !== "ana" || room[1] === "404") return answer(404, { error: "not_host" });
     if (room[1] === "409") return answer(409, { error: "no_bots_here" });
-    if (room[2] === "decks") return answer(200, { decks: decks.map((d: any) => (d.main.length < 40 ? null : { main: [...d.main.slice(1), ...spares], side: d.side })) });
+    if (room[2] === "decks") return answer(200, { decks: decks.map((d: any) => (d.boss ? { main: d.main, side: d.side } : d.main.length < 40 ? null : { main: [...d.main.slice(1), ...spares], side: d.side })) });
     if (room[1] === "2") return answer(409, { error: "room_full" });
     invitations.push(invitation);
     return answer(200, {});
@@ -83,7 +83,7 @@ let full = false;
 const bots = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
-  if (req.url === "/bots") return res.end(JSON.stringify({ bots: [["sky-striker", 40], ["small", 39]].map(([id, n]) => ({ id, name: `The ${id}`, main: Array(n).fill(1), side: [2] })), spares: [3] }));
+  if (req.url === "/bots") return res.end(JSON.stringify({ bots: [["boss", 41], ["sky-striker", 40], ["small", 39]].map(([id, n]) => ({ id, name: `The ${id}`, main: Array(n).fill(1), side: [2], boss: id === "boss" })), spares: [3] }));
   if (full) return res.writeHead(503).end("{}");
   games.push(JSON.parse(body));
   res.end("{}");
@@ -415,10 +415,16 @@ test("home page", async () => {
   for (const file of files) {
     const r = await web(file);
     assert.equal(r.status, 200, file);
-    assert.match(r.headers.get("content-type")!, /^(image|font)\//);
+    assert.match(r.headers.get("content-type")!, /^(image|font|text\/javascript)/);
     assert.ok((await r.arrayBuffer()).byteLength > 0, file);
   }
-  for (const path of ["/site/", "/site/nothing.webp", "/site/..%2fpackage.json", "/site/FONTS-LICENSE.txt"]) assert.equal((await web(path)).status, 404, path);
+  const response = await fetch(url);
+  assert.match(response.headers.get("content-security-policy")!, /script-src 'self';/);
+  const buttons = [...windows.matchAll(/<button popovertarget="([\w-]+)"/g)].map((m) => m[1]);
+  assert.ok(buttons.length > 0);
+  for (const id of buttons) assert.ok(windows.includes(`<div popover id="${id}"`), id);
+  assert.match(await page("x"), /data-combo="[^"<]+"/);
+  for (const path of ["/site/archetypes.json", "/site/", "/site/nothing.webp", "/site/..%2fpackage.json", "/site/FONTS-LICENSE.txt"]) assert.equal((await web(path)).status, 404, path);
 });
 
 test("signing out and deleting the account", async () => {
@@ -439,13 +445,18 @@ test("who hosts a room brings a bot", async () => {
   const add = (room: unknown, bot: unknown = "sky-striker", k = key) => api("POST", "/v1/bots", k, { room, bot });
   const refused = (r: { status: number; body: any }) => [r.status, r.body.error];
 
-  assert.deepEqual((await list(1)).body, { bots: [{ id: "sky-striker", name: "The sky-striker", fits: true }, { id: "small", name: "The small", fits: false }] });
+  assert.deepEqual((await list(1)).body, { bots: [{ id: "boss", name: "The boss", boss: true, fits: true }, { id: "sky-striker", name: "The sky-striker", boss: false, fits: true }, { id: "small", name: "The small", boss: false, fits: false }] });
   assert.deepEqual((await add(1)).body, {});
   const [invitation] = invitations;
   assert.match(invitation!.ticket, /^[\w-]{16,19}$/);
   assert.equal(invitation!.name, "Bot The sky-striker");
+  assert.equal(invitation!.boss, false);
   assert.equal(games.length, 1);
   assert.deepEqual({ ...games[0], owner: "" }, { bot: "sky-striker", name: invitation!.name, room: 1, ticket: invitation!.ticket, owner: "", main: [...Array(39).fill(1), 3], side: [2] });
+
+  assert.deepEqual((await add(1, "boss")).body, {});
+  assert.deepEqual({ ...invitations[1], ticket: "" }, { name: "Boss The boss", ticket: "", boss: true });
+  assert.deepEqual([games[1].name, games[1].main], ["Boss The boss", Array(41).fill(1)]);
 
   assert.deepEqual(refused(await api("POST", "/v1/bots", undefined, { room: 1, bot: "x" })), [401, "signed_out"]);
   assert.deepEqual(refused(await add(1, "sky-striker", other)), [403, "not_host"]);
@@ -464,5 +475,5 @@ test("who hosts a room brings a bot", async () => {
   refuse = false;
   for (let i = 0; i < 10; i++) await add(1, "nobody");
   assert.deepEqual(refused(await add(1)), [429, "too_many_requests"]);
-  assert.equal(games.length, 1);
+  assert.equal(games.length, 2);
 });

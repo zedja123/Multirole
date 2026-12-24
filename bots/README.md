@@ -6,7 +6,8 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 
 - `play.py`: takes the requests of the accounts service, and starts one program for each bot. It needs no package.
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
-  that the ban list of a room takes out of a deck, so the decks do not have to follow every list.
+  that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
+  deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
   other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
   without the search if that fails.
@@ -25,7 +26,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
 With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
-In a duel in which its picture of the hidden cards can't agree with what happened, the policy plays alone. The log says after each duel how many
+A boss plays without the search, because the search does not know its rules. In a duel in which a bot's picture of the hidden cards can't agree with what happened, the policy plays alone. The log says after each duel how many
 moves were searched (`searched`) and how often that picture failed (`det_skip`).
 
 An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything

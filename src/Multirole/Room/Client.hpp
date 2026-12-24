@@ -28,8 +28,15 @@ class Client final : public std::enable_shared_from_this<Client>
 public:
 	using PosType = std::pair<uint8_t, uint8_t>;
 	static constexpr PosType POSITION_SPECTATOR = {UINT8_MAX, UINT8_MAX};
+	// Bots and bosses are those of the server (MASQPro), see docs/bots.md.
+	enum class Kind : uint8_t
+	{
+		PERSON,
+		BOT,
+		BOSS,
+	};
 
-	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, std::optional<Endpoint::Pass> account, PosType position = POSITION_SPECTATOR, bool bot = false) noexcept;
+	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, std::optional<Endpoint::Pass> account, PosType position = POSITION_SPECTATOR, Kind kind = Kind::PERSON) noexcept;
 	~Client() noexcept;
 	void Start() noexcept;
 
@@ -38,8 +45,8 @@ public:
 	const std::string& Name() const noexcept;
 	// Nothing if they are not signed in. The name in a match can be another.
 	const std::optional<Endpoint::Pass>& Account() const noexcept;
-	// A bot of the server (MASQPro), see docs/bots.md.
-	bool IsBot() const noexcept;
+	bool IsBot() const noexcept; // Bosses too.
+	bool IsBoss() const noexcept;
 	PosType Position() const noexcept;
 	bool Ready() const noexcept;
 	const YGOPro::Deck* OriginalDeck() const noexcept;
@@ -71,7 +78,7 @@ private:
 	const std::string ip;
 	const std::string name;
 	const std::optional<Endpoint::Pass> account;
-	const bool bot;
+	const Kind kind;
 	bool connectionLost;
 	bool disconnecting;
 	PosType position;

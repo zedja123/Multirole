@@ -119,6 +119,11 @@ std::optional<Context::FittedDeck> Context::FitDeck(FittedDeck deck, const std::
 	}
 }
 
+bool Context::HasUsualBanlist() const noexcept
+{
+	return banlist != nullptr && !IsDomain();
+}
+
 // private
 
 bool Context::IsTiebreaking() const noexcept

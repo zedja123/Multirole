@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays with decklight in the rooms of players, when the accounts service asks for it. See README.md.
 
-  GET /bots    {"bots": [{"id", "name", "main", "side"}], "spares": [codes]}
+  GET /bots    {"bots": [{"id", "name", "boss", "main", "side"}], "spares": [codes]}
   POST /play   {"bot", "name", "room", "ticket", "owner", "main", "side"}   503 if too many bots play
 """
 import json
@@ -78,7 +78,9 @@ class Game:
 		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
 		        "--extra-dir", CARDS / "custom", "--stale-cards-ok", "--record-dir", folder, "--no-stream-record",
-		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS]
+		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS,
+		        # The search repeats the duel in an engine without the rules of the bosses.
+		        *(("--conf-skip", 0) if self.bot.get("boss") else ())]
 
 	def play(self):
 		with tempfile.TemporaryDirectory(prefix="bot.") as folder:
@@ -165,7 +167,7 @@ def check(r):
 	"""The bot of the request. The values become arguments of a program and lines of a file."""
 	codes = lambda x: isinstance(x, list) and len(x) <= 120 and all(type(c) is int and 0 < c < 1 << 32 for c in x)
 	assert type(r["room"]) is int and 0 < r["room"] < 1 << 32
-	assert re.fullmatch(r"[\w-]{16,19}", r["ticket"], re.A) and re.fullmatch(r"Bot [\w -]{1,15}", r["name"], re.A)
+	assert re.fullmatch(r"[\w-]{16,19}", r["ticket"], re.A) and re.fullmatch(r"Bot [\w -]{1,15}|Boss [\w -]{1,14}", r["name"], re.A)
 	assert isinstance(r["owner"], str) and codes(r["main"]) and codes(r["side"])
 	return BOTS[r["bot"]]
 
@@ -184,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
 	def do_GET(self):
 		if self.path != "/bots":
 			return self.answer(404, {"error": "not_found"})
-		self.answer(200, {"bots": [{"id": b["id"], "name": b["name"], "main": b["main"] + b["extra"], "side": b["side"]} for b in BOTS.values()],
+		self.answer(200, {"bots": [{"id": b["id"], "name": b["name"], "boss": b.get("boss", False), "main": b["main"] + b["extra"], "side": b["side"]} for b in BOTS.values()],
 		                  "spares": SPARES})
 
 	def do_POST(self):
