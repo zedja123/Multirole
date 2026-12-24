@@ -252,7 +252,9 @@ def main():
 		print(f"ok     {len(duels)} duels kept, with the choices of the bots")
 		if a.only != "boss":
 			assert re.search(r"searched=[1-9]", text), text
-			print("ok     the search works")
+			searches = [d["search"] for _, lines in records for d in map(json.loads, lines) if d["kind"] == "decision" and d["search"]]
+			assert searches and all(len(s["cands"]) == len(s["scores"]) and s["policy"] in s["cands"] for s in searches), searches[:3]
+			print("ok     the search works, and what it weighed is kept")
 	finally:
 		for h in hosts:
 			h.leave()

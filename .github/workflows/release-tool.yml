@@ -1,9 +1,9 @@
 name: release-tool
 on:
   push:
-    paths: ['util/vps/masqpro-release', 'test/vps/release_test.py', '.github/workflows/release-tool.yml']
+    paths: ['util/vps/masqpro-release', 'test/vps/release_test.py', 'util/vps/masqpro-names', 'test/vps/names_test.py', '.github/workflows/release-tool.yml']
   pull_request:
-    paths: ['util/vps/masqpro-release', 'test/vps/release_test.py', '.github/workflows/release-tool.yml']
+    paths: ['util/vps/masqpro-release', 'test/vps/release_test.py', 'util/vps/masqpro-names', 'test/vps/names_test.py', '.github/workflows/release-tool.yml']
 permissions:
   contents: read
 jobs:
@@ -12,3 +12,4 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - run: python3 test/vps/release_test.py
+    - run: python3 test/vps/names_test.py

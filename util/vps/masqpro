@@ -17,7 +17,7 @@
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
 #   masqpro web stop
-#   masqpro backup                    Copies settings, replays and accounts
+#   masqpro backup                    Copies settings, replays and accounts. First takes the names out of old replays
 #   masqpro offsite [<repository>]    Sends the last copy of each day to a private Git repository
 #
 # <server> is "live" or "test". The accounts service, with the Discord bot, runs beside a server
@@ -456,7 +456,14 @@ secrets() {
 }
 
 backup() {
-	local dest=$ROOT/backups file name paths=() failed=
+	local dest=$ROOT/backups file name paths=() failed= names
+	# First, so that the copies do not have the old names either.
+	names=$(dirname "$(realpath "$0")")/masqpro-names
+	if [[ -x $names ]]; then
+		"$names" || names=failed
+	else
+		names=missing
+	fi
 	mkdir -p "$dest"
 	# The accounts are in the copies.
 	chmod 700 "$dest"
@@ -488,6 +495,8 @@ backup() {
 		while read -r name; do rm -- "$dest/$name"; done
 	echo "Saved $file ($(du -h "$file" | cut -f1))"
 	[[ -z $failed ]] || die "The accounts are NOT in this copy:$failed"
+	[[ $names != failed ]] || die "The copy is complete, but some old replays still have the names of the players."
+	[[ $names != missing ]] || echo "Old replays keep the names of the players: masqpro-names is not beside masqpro." >&2
 }
 
 # Keeps the last copy of each of the last days in a private Git repository. It first gets what is there, so that a new

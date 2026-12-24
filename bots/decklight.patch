@@ -56,10 +56,10 @@ index 27acd8e..820ddc7 100644
  pub fn parse_chain(buf: &[u8]) -> Result<Vec<ChainLink>, String> {
      let mut pos = 4usize; // duel options
 diff --git a/rust/crates/decklight-edopro/src/client.rs b/rust/crates/decklight-edopro/src/client.rs
-index c497920..5189da7 100644
+index 2aea3f4..449d774 100644
 --- a/rust/crates/decklight-edopro/src/client.rs
 +++ b/rust/crates/decklight-edopro/src/client.rs
-@@ -349,8 +349,11 @@ impl SeatAgent {
+@@ -352,8 +352,11 @@ impl SeatAgent {
      fn rps(&mut self) -> u8 {
          match self {
              SeatAgent::Raw(a) => a.rps(),
@@ -73,7 +73,7 @@ index c497920..5189da7 100644
          }
      }
  
-@@ -370,6 +373,87 @@ impl SeatAgent {
+@@ -373,6 +376,87 @@ impl SeatAgent {
      }
  }
  
@@ -161,7 +161,7 @@ index c497920..5189da7 100644
  pub struct ClientSession<'e> {
      engine: &'e Engine,
      cards: &'e BTreeMap<u32, CardData>,
-@@ -391,6 +475,7 @@ pub struct ClientSession<'e> {
+@@ -394,6 +478,7 @@ pub struct ClientSession<'e> {
      duel_turns: i32,
      /// The current duel already has its `games[]` entry (its `MSG_WIN` was seen).
      duel_accounted: bool,
@@ -169,7 +169,7 @@ index c497920..5189da7 100644
      /// Every frame both ways, in order: (seconds since connect, "in"/"out", proto, payload).
      frames: Vec<(f64, &'static str, u8, Vec<u8>)>,
      t0: Instant,
-@@ -464,6 +549,7 @@ impl<'e> ClientSession<'e> {
+@@ -467,6 +552,7 @@ impl<'e> ClientSession<'e> {
              duel_index: 0,
              duel_turns: 0,
              duel_accounted: false,
@@ -177,7 +177,7 @@ index c497920..5189da7 100644
              frames: Vec::new(),
              t0: Instant::now(),
          }
-@@ -940,7 +1026,7 @@ impl<'e> ClientSession<'e> {
+@@ -943,7 +1029,7 @@ impl<'e> ClientSession<'e> {
                      }
                  }
              };
@@ -186,7 +186,7 @@ index c497920..5189da7 100644
                  self.record.count(format!("{:#x}", f.proto));
                  match f.proto {
                      STOC_ERROR_MSG => {
-@@ -956,6 +1042,9 @@ impl<'e> ClientSession<'e> {
+@@ -959,6 +1045,9 @@ impl<'e> ClientSession<'e> {
                              self.alert("cannot decode STOC_GAME_MSG: missing game message type");
                              return TIMEOUT;
                          }
@@ -196,7 +196,7 @@ index c497920..5189da7 100644
                          let t = f.payload[0] as u32;
                          if t == C::MSG_START {
                              if let Some(sock) = self.sock.as_ref() {
-@@ -1108,10 +1197,9 @@ impl<'e> ClientSession<'e> {
+@@ -1112,10 +1201,9 @@ impl<'e> ClientSession<'e> {
                          }
                      }
                      STOC_REMATCH => {
@@ -211,10 +211,10 @@ index c497920..5189da7 100644
                              return TIMEOUT;
                          }
 diff --git a/rust/crates/decklight-tools/src/bin/product_join.rs b/rust/crates/decklight-tools/src/bin/product_join.rs
-index 77c8519..702c14b 100644
+index a95a434..00b530c 100644
 --- a/rust/crates/decklight-tools/src/bin/product_join.rs
 +++ b/rust/crates/decklight-tools/src/bin/product_join.rs
-@@ -178,6 +178,8 @@ struct ProductSeat {
+@@ -181,6 +181,8 @@ struct ProductSeat {
      lat: Vec<f64>,
      /// Decisions whose search did not fit the room clock (the policy's pick was played).
      clock_fallbacks: usize,
@@ -223,7 +223,7 @@ index 77c8519..702c14b 100644
      /// The seed of the duel being played: `game_seed` + the duels this seat already closed in the room (a Bo3
      /// room plays several duels on one connection, and the second one must not repeat the first's worlds).
      duel_seed: u64,
-@@ -315,6 +317,7 @@ impl StreamAgent for ProductSeat {
+@@ -318,6 +320,7 @@ impl StreamAgent for ProductSeat {
          self.last_obs = None;
          self.lat.clear();
          self.clock_fallbacks = 0;
@@ -231,7 +231,7 @@ index 77c8519..702c14b 100644
          self.own_clock = None;
          self.clock_min = None;
          self.turn = -1;
-@@ -399,13 +402,19 @@ impl StreamAgent for ProductSeat {
+@@ -402,13 +405,19 @@ impl StreamAgent for ProductSeat {
              turn: cur_turn,
              turn_used0,
              clock_fallbacks,
@@ -252,7 +252,7 @@ index 77c8519..702c14b 100644
          // The room clock: a search that would overrun it plays the policy's pick instead. The budget is per turn
          // (both seats' clocks reset at each new turn), and the seat's own reported clock bounds it too.
          let used = st.res.det_s + st.res.search_s;
-@@ -422,7 +431,9 @@ impl StreamAgent for ProductSeat {
+@@ -425,7 +434,9 @@ impl StreamAgent for ProductSeat {
          .min(clock_left.unwrap_or(f64::INFINITY));
          let clock_now = own_clock.map(|(s, t)| (s - t.elapsed().as_secs_f64()).max(0.0));
          let mut p = params.clone();
@@ -263,7 +263,7 @@ index 77c8519..702c14b 100644
              p.conf_skip = 0.0; // never searches: the policy's argmax is played
              *clock_fallbacks += 1;
              eprintln!(
-@@ -440,7 +451,16 @@ impl StreamAgent for ProductSeat {
+@@ -443,12 +454,29 @@ impl StreamAgent for ProductSeat {
          }
          let n_log0 = st.res.log.len();
          let k = st.res.choices.len();
@@ -281,7 +281,20 @@ index 77c8519..702c14b 100644
          let searched = st.res.log.len() > n_log0 && st.res.log.last().is_some_and(|e| e.searched);
          // One line per decision of this seat, as `product_games`' dump carries them (`--moves` compares a local
          // game's whole choice list; a joined seat only ever sees its own decisions).
-@@ -945,6 +965,7 @@ fn main() {
+         if let Some(w) = out.as_mut() {
++            // What a search weighed: it can't be repeated later. `policy` is the pick without it.
++            let search_log = st.res.log.last().filter(|_| searched).map(|e| {
++                json!({
++                    "policy": e.played, "best": e.best, "cands": e.cands, "scores": e.scores,
++                    "samples": e.samples, "s1": e.s1_score,
++                })
++            });
+             let line = json!({
++                "search": search_log, "clock_skip": left < MIN_SEARCH_S,
+                 "kind": "decision", "g": game_index, "k": k, "actor": me, "turn": turn, "n": n,
+                 "chosen": a, "searched": searched, "n_searched": st.res.n_searched,
+                 "clock": clock_now.map(|c| (c * 10.0).round() / 10.0),
+@@ -949,6 +977,7 @@ fn main() {
          },
          lat: Vec::new(),
          clock_fallbacks: 0,
@@ -290,7 +303,7 @@ index 77c8519..702c14b 100644
          rules: None,
          duel_winner: None,
 diff --git a/rust/crates/decklight-view/src/stream.rs b/rust/crates/decklight-view/src/stream.rs
-index 22c726d..0657ea0 100644
+index 5bb936a..9f71a6f 100644
 --- a/rust/crates/decklight-view/src/stream.rs
 +++ b/rust/crates/decklight-view/src/stream.rs
 @@ -472,6 +472,22 @@ fn fill_db_scales(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc:
@@ -316,7 +329,7 @@ index 22c726d..0657ea0 100644
  /// Fill a card known only by code with its card-DB stats (identity fields untouched).
  fn fill_stats(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, force: bool) {
      if card.code == 0 || (card.type_ != 0 && !force) {
-@@ -961,6 +977,16 @@ impl<'a> StreamState<'a> {
+@@ -999,6 +1015,16 @@ impl<'a> StreamState<'a> {
              _ => Vec::new(),
          };
          let carry_owner = !Q::location_has_owner(&raw[3.min(raw.len())..]);
@@ -333,7 +346,7 @@ index 22c726d..0657ea0 100644
          let mut k = 0usize; // (a list's rows are its non-empty records, in order)
          for (i, c) in cards.iter_mut().enumerate() {
              let Some(c) = c.as_mut() else { continue };
-@@ -969,6 +995,7 @@ impl<'a> StreamState<'a> {
+@@ -1007,6 +1033,7 @@ impl<'a> StreamState<'a> {
                  c.link = d.link;
                  c.link_marker = d.link_marker;
              }
@@ -341,7 +354,7 @@ index 22c726d..0657ea0 100644
              fill_db_scales(self.cards_db, c, loc);
              let j = if self.slots.contains_key(&(player, loc)) { i } else { k };
              if let Some(Some((code, owner))) = before.get(j)
-@@ -978,6 +1005,11 @@ impl<'a> StreamState<'a> {
+@@ -1016,6 +1043,11 @@ impl<'a> StreamState<'a> {
              {
                  c.owner = *owner;
              }
@@ -353,7 +366,7 @@ index 22c726d..0657ea0 100644
              k += 1;
          }
          if let Some(slot) = self.slots.get_mut(&(player, loc)) {
-@@ -1037,20 +1069,17 @@ impl<'a> StreamState<'a> {
+@@ -1075,20 +1107,17 @@ impl<'a> StreamState<'a> {
              ..Default::default()
          };
          Q::parse_card(&raw[4.min(raw.len())..], 0, &mut card)?;
@@ -381,7 +394,7 @@ index 22c726d..0657ea0 100644
          }
          if let Some(slot) = self.slots.get_mut(&(player, loc)) {
              while slot.len() <= seq as usize {
-@@ -2008,6 +2037,55 @@ mod tests {
+@@ -2095,6 +2124,55 @@ mod tests {
          assert_eq!(st.query_location(0, C::LOCATION_DECK).len(), 2);
      }
  
