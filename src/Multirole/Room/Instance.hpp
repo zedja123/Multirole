@@ -65,6 +65,7 @@ public:
 	// Whether a boss can play here (MASQPro): its deck and its rules need the
 	// usual duel with official cards and a ban list, see docs/bots.md.
 	bool SuitsBoss() const noexcept;
+	bool HasPlaceForBot() const noexcept;
 
 	// See Context. Can be called from any thread.
 	std::optional<Context::FittedDeck> FitDeck(Context::FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept;

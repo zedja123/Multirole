@@ -14,8 +14,11 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import one_opponent
 
 HERE = Path(__file__).parent
 DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
@@ -64,7 +67,7 @@ class Game:
 			if self.process and self.process.poll() is None:
 				self.process.kill()
 
-	def command(self, folder):
+	def command(self, folder, server):
 		r, extra = self.request, set(self.bot["extra"])
 		deck = folder / "deck.ydk"
 		parts = ("#main", [c for c in r["main"] if c not in extra]), ("#extra", [c for c in r["main"] if c in extra]), ("!side", r["side"])
@@ -73,7 +76,7 @@ class Game:
 		(folder / "root/external").mkdir(parents=True)
 		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
 			(folder / "root" / name).symlink_to(target)
-		return [DECKLIGHT / "product_join", "--host", SERVER, "--port", SERVER_PORT, "--roomid", r["room"], "--password", r["ticket"],
+		return [DECKLIGHT / "product_join", "--host", server[0], "--port", server[1], "--roomid", r["room"], "--password", r["ticket"],
 		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
 		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
@@ -83,11 +86,16 @@ class Game:
 	def play(self):
 		with tempfile.TemporaryDirectory(prefix="bot.") as folder:
 			with Game.loading:
+				server = SERVER, int(SERVER_PORT)
+				if self.bot.get("boss"):  # It may play against several players.
+					door = one_opponent.listen()
+					threading.Thread(target=self.relay, args=(door, server), daemon=True).start()
+					server = door.getsockname()
 				with self.lock:
 					if self.stopped:
 						return
 					self.process = subprocess.Popen(
-						[str(x) for x in self.command(Path(folder))], cwd=folder, text=True, errors="replace",
+						[str(x) for x in self.command(Path(folder), server)], cwd=folder, text=True, errors="replace",
 						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
 						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
@@ -106,6 +114,16 @@ class Game:
 				self.process.wait()
 			reader.join(5)
 			log(self.id, "left, code", self.process.returncode, *end)
+
+	def relay(self, door, server):
+		try:
+			one_opponent.serve(door, server, LOAD_SECONDS)
+		except OSError as e:
+			if not self.stopped:
+				log(self.id, "connection:", e)
+		except Exception:
+			log(self.id, "failed to translate a message:", traceback.format_exc()[-1500:])
+			self.stop()
 
 	def read(self, joined, end):
 		for line in self.process.stdout:

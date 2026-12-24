@@ -17,6 +17,8 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 		hi.banlistHash = 0U;
 	const bool multiplayer = hi.IsMultiplayer();
 	const auto players = std::clamp(hi.t0Count, 3, 4);
+	const bool team = hi.IsTeamAgainstBoss() && banlist != nullptr &&
+		!banlist->IsDomain() && !banlist->IsGenesys();
 	hi.t0Count = std::clamp(hi.t0Count, 1, 3);
 	hi.t1Count = std::clamp(hi.t1Count, 1, 3);
 	hi.bestOf = std::max(hi.bestOf, 1);
@@ -94,10 +96,31 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 		}
 		else
 		{
-			hi.duelFlagsHigh &= ~High(DUEL_DOMAIN | YGOPro::HostInfo::DUEL_MULTIPLAYER);
+			hi.duelFlagsHigh &= ~High(DUEL_DOMAIN | YGOPro::HostInfo::DUEL_MULTIPLAYER | YGOPro::HostInfo::DUEL_BOSS);
 			if(multiplayer)
 				hi.t0Count = hi.t1Count = 1;
 		}
+	}
+	// 2 or 3 players against a boss: the rules that suit a boss, whatever the
+	// host picked, with any other banlist.
+	if(team)
+	{
+		if(svc.scriptProvider.ScriptFromFilePath("seats.lua") == nullptr)
+			return false;
+		constexpr uint64_t FLAGS = YGOPro::HostInfo::DUEL_MULTIPLAYER | YGOPro::HostInfo::DUEL_BOSS;
+		constexpr uint32_t DUEL_MODE_MR5 = 0x2E800U;
+		hi.duelFlagsHigh |= static_cast<uint32_t>(FLAGS >> 32U);
+		hi.duelFlagsLow = DUEL_MODE_MR5;
+		hi.allowed = std::min<uint8_t>(YGOPro::OfficialCardsOnly(hi.allowed),
+			YGOPro::ALLOWED_CARDS_OCG_TCG);
+		hi.dontCheckDeckContent = 0U;
+		hi.extraRules = 0U;
+		hi.startingLP = 8000U;
+		hi.startingDrawCount = 5U;
+		hi.drawCountPerTurn = 1U;
+		hi.t0Count = players;
+		hi.t1Count = 0;
+		hi.bestOf = 1;
 	}
 	// Remove Relay flag if its 1v1.
 	constexpr uint32_t DUEL_RELAY = 0x80;

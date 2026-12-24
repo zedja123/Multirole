@@ -35,7 +35,7 @@ RUN cp -r /decklight/nets/base /decklight/nets/wiccanthrope && \
 FROM python:3.13-slim-trixie
 COPY --from=data /decklight /decklight
 WORKDIR /bots
-COPY play.py bots.json decklight.patch ./
+COPY play.py one_opponent.py bots.json decklight.patch ./
 COPY decks decks
 EXPOSE 8090
 CMD ["python", "-u", "play.py"]

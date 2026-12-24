@@ -1,5 +1,7 @@
 #include "Instance.hpp"
 
+#include <algorithm>
+
 #include "../YGOPro/Constants.hpp"
 
 namespace Ignis::Multirole::Room
@@ -53,10 +55,24 @@ bool Instance::SuitsBots() const noexcept
 		hi.extraRules == 0U && (hi.duelFlagsLow & (DUEL_RELAY | DUEL_3_COLUMNS_FIELD)) == 0U;
 }
 
+bool Instance::HasPlaceForBot() const noexcept
+{
+	if(Started())
+		return false;
+	const auto names = DuelistNames();
+	const auto& hi = HostInfo();
+	if(!hi.IsTeamAgainstBoss())
+		return names.usedCount < 2U;
+	return std::none_of(names.pairs.begin(), names.pairs.begin() + names.usedCount,
+		[&](const auto& d){ return d.pos == hi.t0Count - 1; });
+}
+
 bool Instance::SuitsBoss() const noexcept
 {
 	constexpr uint32_t DUEL_MODE_MR5 = 0x2E800U;
 	const auto& hi = HostInfo();
+	if(hi.IsTeamAgainstBoss())
+		return true; // See FixRoomOptions.
 	return SuitsBots() && ctx.HasUsualBanlist() && hi.duelFlagsLow == DUEL_MODE_MR5 &&
 		hi.allowed <= YGOPro::ALLOWED_CARDS_OCG_TCG && hi.dontCheckDeckContent == 0U &&
 		hi.startingLP == 8000U && hi.startingDrawCount == 5U && hi.drawCountPerTurn == 1U;

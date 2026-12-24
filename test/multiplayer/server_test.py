@@ -36,6 +36,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 DUEL_MULTIPLAYER = 0x4000000000
+DUEL_BOSS = 0x8000000000
 MAGIC = struct.pack("<I", 0x54414553)
 MASTER = 0x215A4D44
 VERSION = bytes((41, 0, 11, 0))
@@ -218,7 +219,7 @@ def check_view(name, viewer, messages, public, errors):
 	return len(mine)
 
 
-def expected_confirms(messages, seats, viewer):
+def expected_confirms(messages, seats, viewer, boss=False):
 	"""The revealed cards this viewer should get: the core sends one message to each player who sees them."""
 	out, alive, i = [], len(seats), 0
 	while i < len(messages):
@@ -233,10 +234,12 @@ def expected_confirms(messages, seats, viewer):
 			if viewer in viewers:
 				out.append(m[2:])
 			continue
-		while i < len(messages) and messages[i][0] == CONFIRM_CARDS and messages[i][2:] == m[2:] and len(viewers) < alive - 1:
+		public = boss and m[10] != 1  # The cards of the players against a boss.
+		while i < len(messages) and messages[i][0] == CONFIRM_CARDS and messages[i][2:] == m[2:] and (
+				messages[i][1] not in viewers if public else len(viewers) < alive - 1):
 			viewers.append(messages[i][1])
 			i += 1
-		if viewer in viewers or m[1] == m[10] or len(viewers) >= alive - 1:
+		if viewer in viewers or m[1] == m[10] or len(viewers) >= alive - 1 or public:
 			out.append(m[2:])
 	return out
 
@@ -316,7 +319,8 @@ class Replay:
 			for i in range(4):
 				o.seed[i] = self.seed[i]
 			team = Player(self.lp, self.hand, self.draw)
-			o.team1 = o.team2 = team
+			o.team1 = team
+			o.team2 = Player(self.lp * (players - 1), self.hand, self.draw) if self.duel_flags & DUEL_BOSS else team
 			if players == 2:
 				return two(out, opts)
 			return mine(out, opts, C.byref(MultiplayerOptions(players, team, team)))

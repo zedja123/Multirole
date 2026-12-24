@@ -110,6 +110,10 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 		hostInfo.startingDrawCount,
 		hostInfo.drawCountPerTurn
 	};
+	// The LP of the boss grow with the team.
+	OCG_Player second = popt;
+	if(hostInfo.IsTeamAgainstBoss())
+		second.startingLP *= static_cast<uint32_t>(seats.size()) - 1U;
 	const Core::IWrapper::DuelOptions dopts =
 	{
 		*cdb,
@@ -118,7 +122,7 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 		seed,
 		HostInfo::OrDuelFlags(hostInfo.duelFlagsHigh, hostInfo.duelFlagsLow),
 		popt,
-		popt,
+		second,
 		static_cast<uint32_t>(seats.size())
 	};
 	try
@@ -228,7 +232,7 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 				{
 					seat,
 					static_cast<uint8_t>(info.size()),
-					hostInfo.startingLP,
+					seat == HostInfo::BOSS_SEAT ? second.startingLP : hostInfo.startingLP,
 					s.core->QueryCount(s.duelPtr, seat, LOCATION_DECK),
 					s.core->QueryCount(s.duelPtr, seat, LOCATION_EXTRA),
 				});
@@ -450,6 +454,13 @@ StateVariant Context::StartMultiplayerDuel()
 	seatTeams.clear();
 	for(const auto& kv : duelists)
 		seatTeams.push_back(kv.first.first);
+	if(hostInfo.IsTeamAgainstBoss())
+	{
+		// The boss has the last position. A player goes first.
+		std::shuffle(seatTeams.begin(), seatTeams.end() - 1, rng);
+		std::rotate(seatTeams.begin() + 1, seatTeams.end() - 1, seatTeams.end());
+		return MakeDueling({});
+	}
 	std::shuffle(seatTeams.begin(), seatTeams.end(), rng);
 	return MakeDueling({});
 }
@@ -500,6 +511,15 @@ std::optional<Context::DuelFinishReason> Context::RemoveDuelist(
 	for(const auto t : seatTeams)
 		if(!s.out[t])
 			left.push_back(t);
+	if(hostInfo.IsTeamAgainstBoss())
+	{
+		// The first seat stands for the whole team, as in the core.
+		const uint8_t boss = GetTeamOfSeat(YGOPro::HostInfo::BOSS_SEAT);
+		if(s.out[boss])
+			return DuelFinishReason{reason, GetTeamOfSeat(0U)};
+		if(left.size() == 1U)
+			return DuelFinishReason{reason, boss};
+	}
 	if(left.size() == 1U)
 		return DuelFinishReason{reason, left[0U]};
 	if(left.empty())
@@ -681,6 +701,22 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 		if(GetMessageDistributionType(msg) != MsgDistType::MSG_DIST_TYPE_EVERYONE ||
 		   msg.size() <= FIRST_CARD_CONTROLLER || msg[VIEWER] == msg[FIRST_CARD_CONTROLLER])
 			return false;
+		// In a team against a boss, the cards of the players are public: the
+		// boss is their opponent, and an ally may know them too.
+		if(hostInfo.IsTeamAgainstBoss() && msg[FIRST_CARD_CONTROLLER] != YGOPro::HostInfo::BOSS_SEAT)
+		{
+			const bool again = !lastViewers.empty() && lastConfirm.size() == msg.size() &&
+				std::equal(msg.begin() + VIEWER + 1U, msg.end(), lastConfirm.begin() + VIEWER + 1U) &&
+				std::find(lastViewers.begin(), lastViewers.end(), msg[VIEWER]) == lastViewers.end();
+			if(!again)
+			{
+				lastViewers.clear();
+				SendToAll(SaveToSpectatorCache(s, MakeGameMsg(msg)));
+			}
+			lastConfirm = msg;
+			lastViewers.push_back(msg[VIEWER]);
+			return true;
+		}
 		if(lastViewers.empty() || lastConfirm.size() != msg.size() ||
 		   !std::equal(msg.begin() + VIEWER + 1U, msg.end(), lastConfirm.begin() + VIEWER + 1U))
 			lastViewers.clear();
