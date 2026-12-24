@@ -28,7 +28,7 @@ const DOWNLOADS: readonly Download[] = [
   { system: "Android", label: "Android", file: "MASQPro.apk", note: "Experimental. Allow your browser to install apps when Android asks.", is: /Android/ },
   { system: "Debian, Ubuntu, Mint", label: "Linux (.deb)", file: "MASQPro-linux.deb", note: "Updates itself.", is: /Linux|X11/ },
   { system: "Other Linux", label: "Linux (AppImage)", file: "MASQPro-linux.AppImage", note: "Make the file executable, then open it. Updates itself." },
-  { system: "macOS", label: "macOS", file: null, note: "In testing.", is: /Macintosh/ },
+  { system: "macOS", label: "macOS", file: "MASQPro-macos.dmg", note: "Experimental, for Intel and Apple chips. Drag MASQPro to Applications. The first time, allow it with Open Anyway in System Settings > Privacy & Security.", is: /Macintosh/ },
   { system: "iPhone and iPad", label: "iPhone", file: null, note: "In testing. Will need AltStore or Sideloadly to install.", is: /iPhone|iPad/ },
 ];
 
@@ -101,7 +101,7 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
         ? `<a class="button" href="${href(main)}">Download for ${e(main.label)}</a>
     <a class="other" href="#download">Other systems</a>`
         : `<a class="button" href="#download">See the downloads</a>
-    <p class="wait">${e(own!.system)} is in testing. Windows, Linux and Android are ready.</p>`
+    <p class="wait">${e(own!.system)} is in testing. Windows, Linux, macOS and Android are ready.</p>`
     }
   </div>
   ${picture("ip3", 1504, 1580, "I:P Masquerena kicking toward the viewer", "(max-width: 60rem) 105vw, 50vw", true)}
@@ -183,7 +183,7 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
       ${[1, 2, 3, 4].map((n) => `<li><span>${n} ${n === 1 ? "player" : "players"}</span><i style="--n:${n}"></i><b>${(n * 8000).toLocaleString("en-US")} LP</b></li>`).join("\n      ")}
     </ul>
     <p>Each player has a field and 8,000 LP of their own. The boss has a skill, and it does not lose by running out of cards. An alternate win condition doesn't end the duel: it deals 8,000 damage to the boss.</p>
-    <p>Bots that join online rooms are also planned.</p>
+    <p>You can already duel a bot online: host a room for one against one, then choose Add a bot.</p>
   </div>
 </section>
 

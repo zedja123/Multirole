@@ -407,6 +407,7 @@ test("home page", async () => {
   assert.equal(main(windows), "MASQProSetup.exe");
   assert.equal(main(await page("Mozilla/5.0 (Linux; Android 16; motorola edge)")), "MASQPro.apk");
   assert.equal(main(await page("Mozilla/5.0 (X11; Ubuntu; Linux x86_64)")), "MASQPro-linux.deb");
+  assert.equal(main(await page("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")), "MASQPro-macos.dmg");
   assert.equal(main(await page("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X)")), "#download");
   assert.equal(main(await page("curl/8")), "MASQProSetup.exe");
 
