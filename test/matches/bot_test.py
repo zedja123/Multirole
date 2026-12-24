@@ -122,7 +122,7 @@ def main():
 		assert ask(tag, "decks", decks=[FINE])[0] == ask(speed, "decks", decks=[FINE])[0] == 409
 		print("ok     only one against one")
 	finally:
-		server.process.terminate()
+		server.process.kill()  # It would wait for the players of the duel, who are still connected.
 		server.process.wait()
 
 
