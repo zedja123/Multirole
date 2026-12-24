@@ -139,9 +139,14 @@ else
 		check "download $file" "$file" curl -s --cacert "$MASQPRO_CURL_CA" "https://localhost/download/$file"
 	done
 	curl -s -o /dev/null -r 1- -A secret-agent --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
+	check "http leads to https" "308 https://localhost/v1/me?a=1" curl -s -o /dev/null -A secret-agent -w '%{http_code} %{redirect_url}' "http://localhost/v1/me?a=1"
+	docker stop -t 1 masqpro-test-service >/dev/null
+	check "the service is away" "502" curl -s -o /dev/null -A secret-agent -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" "https://localhost/v1/me?code=secret-code"
+	docker start masqpro-test-service >/dev/null
 	sleep 1
+	check "that failure is in the log" "http.log.error" docker logs masqpro-web
 	check "downloads are in the log" '"range":"bytes=1-"' docker logs masqpro-web
-	check "the log has no visitor and no other page" "0" bash -c "docker logs masqpro-web 2>&1 | grep -cE 'secret-agent|remote_ip|client_ip|\"uri\":\"/(v1|cards)' || true"
+	check "the log has no visitor and no other page" "0" bash -c "docker logs masqpro-web 2>&1 | grep -cE 'secret-agent|secret-code|remote_ip|client_ip|\"uri\":\"/(v1|cards)' || true"
 	check "no HTTP/3, whose port is closed" "0" bash -c 'curl -sI --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk | grep -ci alt-svc || true'
 	check "nothing else in download" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/notes.txt
 	for file in 2.jpg done.json ""; do

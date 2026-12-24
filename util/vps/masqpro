@@ -305,6 +305,14 @@ web() {
 	cat >"$dir/Caddyfile" <<-CADDY
 		{
 			admin off
+			# Faults are written down without the request, which has the address of the visitor and sign-in codes.
+			log default {
+				output stdout
+				format filter {
+					request delete
+					wrap json
+				}
+			}
 			servers {
 				# HTTP/3 needs UDP, which is not published.
 				protocols h1 h2
@@ -313,6 +321,10 @@ web() {
 					write_idle 10m
 				}
 			}
+		}
+		# Written out, because the redirect that Caddy makes by itself logs every visitor.
+		http://$domain {
+			redir https://{host}{uri} 308
 		}
 		$domain {
 			# Only the downloads, to find out why one stopped. Without the address and the headers of the visitor.
