@@ -410,6 +410,7 @@ test("home page", async () => {
   assert.equal(main(await page("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")), "MASQPro-macos.dmg");
   assert.equal(main(await page("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X)")), "#download");
   assert.equal(main(await page("curl/8")), "MASQProSetup.exe");
+  assert.match(windows, /href="[^"]*MASQPro-ios\.ipa"/);
 
   const files = new Set(windows.match(/\/site\/[\w.-]+\?\w+/g));
   assert.ok(files.size > 14);

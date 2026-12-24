@@ -30,7 +30,7 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 `src/home.ts` is the page at `/`, with its styles; `src/site.ts` serves the pictures, fonts and script in `site/` at `/site/<name>`.
 `site/page.js` plays the combos and moves the layers; the page also works without it.
 The big button offers the file for the system of the visitor. The downloads are the list `DOWNLOADS`, beside the file of
-`DOWNLOAD_URL`: a `file` of `null` shows "Coming", and a name shows the link.
+`DOWNLOAD_URL`. With `needs`, the big button leads to the list instead, because the file alone is of no use yet.
 The page names points of the Genesys list of a month: change the month with them.
 
 The custom archetypes are in `src/archetypes.ts`. Their combos are recordings: `tools/combos.py` plays them in the duel engine and
