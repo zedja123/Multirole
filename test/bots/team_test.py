@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whole duels of 2 and 3 players against a boss in rooms of a real server. The players answer at random. The boss is the
+"""Whole duels of 2 to 4 players against a boss in rooms of a real server. The players answer at random. The boss is the
 bot of bots/, which sees one opponent at a time (bots/one_opponent.py).
 
   team_test.py <multirole build dir> <DECKLIGHT> <cards> <MASQPro dir> [--duels 4] [--at-once 2] [--seed 1]
@@ -27,7 +27,7 @@ import server_test as sv
 from bots_test import mt, si, st
 
 BOSS = 1
-SEATS = {2: (0, 1, 6), 3: (0, 1, 6, 7)}
+SEATS = {2: (0, 1, 6), 3: (0, 1, 6, 7), 4: (0, 1, 6, 7, 8)}
 
 
 class Player(sv.Client):
@@ -60,7 +60,7 @@ def invite(room, host, deck, bot, name):
 
 
 def table(number, players, decks, bot, limits):
-	names = [f"p{number}{x}" for x in "abcd"[:players + 1]]
+	names = [f"p{number}{x}" for x in "abcde"[:players + 1]]
 	cs = [Player(n) for n in names]
 	cs[0].host(info(players, bt.list_hash(limits)))
 	sv.pump(cs[:1], lambda: cs[0].got("TYPE"))
@@ -111,7 +111,7 @@ def check(duel, players, errors):
 
 
 def one(number, rng, setup, deck, bot, limits):
-	players = 2 + number % 2
+	players = 2 + number % 3
 	cs = table(number, players, deck, bot, limits)
 	plan = {}
 	if number % 4 == 3:

@@ -117,7 +117,7 @@ IWrapper::Duel DLWrapper::CreateDuel(const DuelOptions& opts)
 			return OCG_CreateDuel(&duel, &options);
 		if(OCG_CreateMultiplayerDuel == nullptr)
 			return OCG_DUEL_CREATION_NOT_CREATED;
-		const OCG_MultiplayerOptions extra{opts.players, opts.team1, opts.team1};
+		const OCG_MultiplayerOptions extra{opts.players, opts.team1, opts.team1, opts.team1};
 		return OCG_CreateMultiplayerDuel(&duel, &options, &extra);
 	}();
 	if(status != OCG_DUEL_CREATION_SUCCESS)

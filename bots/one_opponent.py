@@ -1,6 +1,6 @@
-"""Lets a bot that only knows duels of one against one play the boss against 2 or 3 players.
+"""Lets a bot that only knows duels of one against one play the boss against 2 to 4 players.
 
-It stands between the bot and the server. The boss is seat 1, as in any duel, and the players are seats 0, 6 and 7. The
+It stands between the bot and the server. The boss is seat 1, as in any duel, and the players are seats 0, 6, 7 and 8. The
 bot sees one of them, as seat 0: the player whose turn it is, and in its own turn the one with the fewest LP. When that
 changes, it is told what the hand, field, GY, banished cards and decks of its opponent are now.
 

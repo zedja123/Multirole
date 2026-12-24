@@ -14,7 +14,7 @@ A room suits bots if it is one against one, with the usual field and no extra ru
 
 ## Bosses
 
-A boss is a bot with a deck and rules of its own, for Boss Battles: 1, 2 or 3 players against it. Its rules and its Skill are
+A boss is a bot with a deck and rules of its own, for Boss Battles: 1 to 4 players against it. Its rules and its Skill are
 effects of one Skill card in its Main Deck (`BossBattle.cdb` of ZedjaCustomCards), so replays and decklight need nothing else. For
 Multirole, a boss (`Boss <deck>`) differs from another bot in three things:
 
@@ -23,7 +23,7 @@ Multirole, a boss (`Boss <deck>`) differs from another bot in three things:
 - The room must also have a ban list other than Domain, Master Rule 5, only official cards, a deck check, 8000 LP, 5 cards and 1 draw. The
   player's deck follows the list.
 
-With 2 or 3 players the room is one of those of [multiplayer.md](multiplayer.md), and the server sets these rules by itself. Only bosses
+With 2 to 4 players the room is one of those of [multiplayer.md](multiplayer.md), and the server sets these rules by itself. Only bosses
 come to it. decklight knows duels of one against one only, so `bots/one_opponent.py` stands between it and the server: it shows the boss
 one opponent at a time. That is the player who has the turn, and in the turn of the boss the one with the fewest LP. For a choice among
 the cards of another player it changes to that one. What it can't see is what the others have.

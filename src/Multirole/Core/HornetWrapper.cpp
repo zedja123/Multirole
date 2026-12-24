@@ -179,7 +179,7 @@ IWrapper::Duel HornetWrapper::CreateDuel(const DuelOptions& opts)
 		&opts.dataSupplier,
 		0
 	});
-	Write<OCG_MultiplayerOptions>(wptr, {opts.players, opts.team1, opts.team1});
+	Write<OCG_MultiplayerOptions>(wptr, {opts.players, opts.team1, opts.team1, opts.team1});
 	NotifyAndWait(Hornet::Action::OCG_CREATE_DUEL);
 	const auto* rptr = hss->bytes.data();
 	if(Read<int>(rptr) != OCG_DUEL_CREATION_SUCCESS)

@@ -442,14 +442,16 @@ State::Dueling Context::MakeDueling(const std::array<uint8_t, 2U>& currentPos) c
 		{},
 		{},
 		{},
+		{},
 		UINT8_MAX
 	};
 }
 
 StateVariant Context::StartMultiplayerDuel()
 {
-	// 3 players sit at the same table, with nobody in the last seat.
-	seats = {uint8_t(0U), uint8_t(1U), uint8_t(6U), uint8_t(7U)};
+	// With fewer players nobody is in the last seats. The fifth one is only
+	// for a team of 4 against a boss.
+	seats = {uint8_t(0U), uint8_t(1U), uint8_t(6U), uint8_t(7U), uint8_t(8U)};
 	seats.resize(static_cast<std::size_t>(hostInfo.t0Count));
 	seatTeams.clear();
 	for(const auto& kv : duelists)
@@ -604,6 +606,7 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 			if(const uint8_t team = GetTeamOfSeat(msg[1U]); team != UINT8_MAX)
 			{
 				s.out[team] = true;
+				s.eliminated[team] = true;
 				tagg.Cancel(team);
 			}
 		}
@@ -725,7 +728,7 @@ std::optional<Context::DuelFinishReason> Context::Process(State::Dueling& s) noe
 		SendToTeam(GetTeamOfSeat(msg[VIEWER]), MakeGameMsg(msg));
 		// Eliminated players are not shown anything by the core.
 		const auto playing = static_cast<std::size_t>(std::count_if(seatTeams.begin(), seatTeams.end(),
-			[&](uint8_t team){return !s.out[team];}));
+			[&](uint8_t team){return !s.eliminated[team];}));
 		if(lastViewers.size() + 1U < playing)
 			return true;
 		for(const auto seat : seats)
