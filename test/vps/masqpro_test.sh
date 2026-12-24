@@ -138,6 +138,11 @@ else
 		echo "$file" >"$MASQPRO_ROOT/download/$file"
 		check "download $file" "$file" curl -s --cacert "$MASQPRO_CURL_CA" "https://localhost/download/$file"
 	done
+	curl -s -o /dev/null -r 1- -A secret-agent --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk
+	sleep 1
+	check "downloads are in the log" '"range":"bytes=1-"' docker logs masqpro-web
+	check "the log has no visitor and no other page" "0" bash -c "docker logs masqpro-web 2>&1 | grep -cE 'secret-agent|remote_ip|client_ip|\"uri\":\"/(v1|cards)' || true"
+	check "no HTTP/3, whose port is closed" "0" bash -c 'curl -sI --cacert "$MASQPRO_CURL_CA" https://localhost/download/app.apk | grep -ci alt-svc || true'
 	check "nothing else in download" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" https://localhost/download/notes.txt
 	for file in 2.jpg done.json ""; do
 		check "nothing else in cards: '$file'" "404" curl -s -o /dev/null -w '%{http_code}' --cacert "$MASQPRO_CURL_CA" "https://localhost/cards/$file"

@@ -305,8 +305,32 @@ web() {
 	cat >"$dir/Caddyfile" <<-CADDY
 		{
 			admin off
+			servers {
+				# HTTP/3 needs UDP, which is not published.
+				protocols h1 h2
+				timeouts {
+					# The default, 1 minute, cuts the download of a phone that pauses.
+					write_idle 10m
+				}
+			}
 		}
 		$domain {
+			# Only the downloads, to find out why one stopped. Without the address and the headers of the visitor.
+			log {
+				output stdout
+				format filter {
+					request>remote_ip delete
+					request>remote_port delete
+					request>client_ip delete
+					request>headers delete
+					request>tls delete
+					resp_headers delete
+					wrap json
+				}
+			}
+			@others not path /download/*
+			log_skip @others
+			log_append range {http.request.header.Range}
 			handle_path /cards/* {
 				@image {
 					path *.jpg
