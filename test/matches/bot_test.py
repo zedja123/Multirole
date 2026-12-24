@@ -3,8 +3,11 @@
 
   bot_test.py <multirole build dir> <libocgcore.so> <CardScripts dir>
 """
+import json
+import lzma
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import match_test as mt
@@ -48,6 +51,28 @@ def info(**changes):
 		return si.host(si.sign("ana"))
 	finally:
 		si.struct.pack = real
+
+
+def kept(work, number):
+	"""What the server keeps of a duel against a bot: the description, and the names in both replays."""
+	folder = work / "replays"
+	path = folder / f"bots/{number}.json"
+	end = time.time() + 5
+	while not (path.exists() and path.stat().st_size) and time.time() < end:
+		time.sleep(.05)
+	names = []
+	for f in folder / f"{number}.yrpX", folder / f"bots/{number}.yrpX":
+		data = f.read_bytes()
+		size, props = si.struct.unpack_from("<I", data, 16)[0], data[24:29]
+		filters = [dict(id=lzma.FILTER_LZMA1, lc=props[0] % 9, lp=props[0] // 9 % 5, pb=props[0] // 45, dict_size=int.from_bytes(props[1:], "little"))]
+		body = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=filters).decompress(data[72:], size)
+		assert len(body) == size
+		names.append({x for x in ("ana", NAME, "Player 1") if x.encode("utf-16-le").ljust(40, b"\0") in body})
+		# The replay for the core inside has the names a second time.
+		assert all(body.count(x.encode("utf-16-le").ljust(40, b"\0")) == 2 for x in names[-1])
+	assert names == [{"ana", NAME}, {"Player 1", NAME}], names
+	assert "ana" not in path.read_text()
+	return json.loads(path.read_text())
 
 
 def main():
@@ -116,7 +141,11 @@ def main():
 			p.wait("GAME", accept=lambda m: m[1] == 4)
 		b.send(mt.SURRENDER)
 		a.wait("DUEL_END", "SIDE", "GAME")
-		print("ok     a duel against the bot")
+		about = kept(work, 1)
+		assert (about["room"], about["duel"], about["reason"], about["winner"]) == (room, 1, "surrendered", 0), about
+		assert [(p["seat"], p["bot"]) for p in about["players"]] == [(0, None), (1, NAME)], about
+		assert set(about["commits"]) == {"scripts", "databases", "banlists", "bin"} and all(len(c) == 40 for c in about["commits"].values()), about
+		print("ok     a duel against the bot, kept without the name of the player")
 
 		boss_deck = dict(main=[C] * 41, side=[])
 		for change in (dict(_0=0), dict(_1=7), dict(_6=4000), dict(_7=6), dict(_16=0x2F800)):
@@ -137,6 +166,8 @@ def main():
 		assert [m[2] & 0xF for m in start] == [0, 1], "the player goes first"
 		assert not any(m[0] in (mt.S["ASK_RPS"], mt.S["ASK_TURN"]) for p in (a, b) for m in p.log)
 		b.leave()
+		about = kept(work, 2)
+		assert (about["reason"], about["winner"], about["banlist"]) == ("connection_lost", 0, LIST), about
 		print("ok     a boss plays its own deck in rooms with its rules, and the player goes first")
 
 		tags, tag = info(_13=2, _14=2)

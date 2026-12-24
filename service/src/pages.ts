@@ -64,6 +64,9 @@ export const privacy = () =>
 <li>your ranked matches and challenges, with the decks and the numbers of the replays</li>
 <li>when you last used each computer that is signed in</li></ul>
 <p>Your username, ratings and records are public, and the players in your rooms see your photo. Your Discord ID is not shown to them. Casual duels are not saved in your account.</p>
+<h2>Replays</h2>
+<p>The server keeps the replay of every online duel: the names shown in the room, the decks and all moves. They can't be downloaded from the server. Everyone in the room gets the replay when the duel ends.</p>
+<p>Duels against the server's bots are kept a second time, to study how the bots play and to make them better. These copies have no names. Beside them is the internal number of the account that brought the bot, so that they can be found if you want them deleted.</p>
 <h2>Deleting it</h2>
-<p>Choose Delete account in MASQPro. Your Discord ID, username and photo are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks.</p>`,
+<p>Choose Delete account in MASQPro. Your Discord ID, username and photo are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks. Replays stay: to have them deleted too, write to the owner of the server before you delete the account.</p>`,
   );

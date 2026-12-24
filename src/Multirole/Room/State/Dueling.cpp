@@ -1,7 +1,10 @@
 #include "../Context.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
+#include <boost/json/array.hpp>
+#include <boost/json/value_from.hpp>
 #include <fmt/format.h>
 
 #include "../Match.hpp"
@@ -46,6 +49,20 @@ constexpr uint8_t WinReason(Context::DuelFinishReason::Reason reason) noexcept
 	case Reason::REASON_CONNECTION_LOST: return WIN_REASON_CONNECTION_LOST;
 	case Reason::REASON_CORE_CRASHED: return WIN_REASON_INTERNAL_ERROR;
 	default: return WIN_REASON_SURRENDERED;
+	}
+}
+
+constexpr const char* ReasonName(Context::DuelFinishReason::Reason reason) noexcept
+{
+	using Reason = Context::DuelFinishReason::Reason;
+	switch(reason)
+	{
+	case Reason::REASON_DUEL_WON: return "won";
+	case Reason::REASON_SURRENDERED: return "surrendered";
+	case Reason::REASON_TIMED_OUT: return "timed_out";
+	case Reason::REASON_WRONG_RESPONSE: return "wrong_response";
+	case Reason::REASON_CONNECTION_LOST: return "connection_lost";
+	default: return "core_crashed";
 	}
 }
 
@@ -96,13 +113,15 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 		using namespace std::chrono;
 		return system_clock::to_time_t(system_clock::now());
 	};
+	const auto startTime = CurrentTime();
 	s.replay = std::make_unique<YGOPro::Replay>
 	(
-		static_cast<uint32_t>(CurrentTime()),
+		static_cast<uint32_t>(startTime),
 		seed,
 		hostInfo,
 		extraCards
 	);
+	StartBotDuel(s, startTime);
 	// Create core duel with room's options.
 	const OCG_Player popt =
 	{
@@ -218,7 +237,8 @@ StateOpt Context::operator()(State::Dueling& s) noexcept
 				duelists[{t, nci.duelist}]->Name(),
 				std::move(finalMainDeck),
 				deck.Extra(),
-				std::move(master)
+				std::move(master),
+				kv.second->IsBot()
 			});
 		}
 		s.core->Start(s.duelPtr);
@@ -443,8 +463,53 @@ State::Dueling Context::MakeDueling(const std::array<uint8_t, 2U>& currentPos) c
 		{},
 		{},
 		{},
-		UINT8_MAX
+		UINT8_MAX,
+		{}
 	};
+}
+
+void Context::StartBotDuel(State::Dueling& s, int64_t time) const
+{
+	if(std::none_of(duelists.begin(), duelists.end(), [](const auto& kv){ return kv.second->IsBot(); }))
+		return;
+	boost::json::array players;
+	for(const auto& [pos, client] : duelists)
+	{
+		players.push_back(boost::json::object
+		{
+			{"seat", GetSwappedTeam(pos.first)},
+			{"bot", client->IsBot() ? boost::json::value(client->Name()) : boost::json::value(nullptr)},
+			{"wins", hostInfo.IsMultiplayer() ? 0 : wins[pos.first]},
+			// The replay has the other cards.
+			{"side", boost::json::value_from(client->CurrentDeck()->Side())},
+		});
+	}
+	const char* const version = std::getenv("MASQPRO_IMAGE");
+	s.botDuel =
+	{
+		{"replay", s.replayId},
+		{"time", time},
+		{"room", id},
+		{"duel", duelsHad + 1},
+		{"bestOf", hostInfo.bestOf},
+		{"banlist", hostInfo.banlistHash},
+		{"timeLimit", hostInfo.timeLimitInSeconds},
+		{"players", std::move(players)},
+		{"server", version != nullptr ? version : ""},
+		{"commits", svc.replayManager.Commits()},
+	};
+}
+
+void Context::SaveBotDuel(State::Dueling& s, const DuelFinishReason& dfr) const noexcept
+{
+	if(s.botDuel.empty())
+		return;
+	s.botDuel["winner"] = dfr.winner != DRAW ? boost::json::value(GetSwappedTeam(dfr.winner)) : boost::json::value(nullptr);
+	s.botDuel["reason"] = ReasonName(dfr.reason);
+	s.botDuel["turns"] = s.turnCounter;
+	s.replay->HideNames();
+	s.replay->Serialize();
+	svc.replayManager.SaveBotDuel(s.replayId, *s.replay, s.botDuel);
 }
 
 StateVariant Context::StartMultiplayerDuel()
@@ -892,6 +957,7 @@ StateVariant Context::Finish(State::Dueling& s, const DuelFinishReason& dfr) noe
 		else
 			SendToAll(MakeSendReplay(s.replay->Bytes()));
 		SendToAll(MakeOpenReplayPrompt());
+		SaveBotDuel(s, dfr);
 	};
 	if(hostInfo.IsMultiplayer())
 	{
@@ -983,20 +1049,8 @@ StateVariant Context::FinishInMatch(State::Dueling& s, const DuelFinishReason& d
 	using Reason = DuelFinishReason::Reason;
 	constexpr int MAX_CRASHES = 2;
 	constexpr int EXTRA_DUELS = 2; // Draws that a match can have, more or less.
-	const auto reason = [&]()
-	{
-		switch(dfr.reason)
-		{
-		case Reason::REASON_DUEL_WON: return "won";
-		case Reason::REASON_SURRENDERED: return "surrendered";
-		case Reason::REASON_TIMED_OUT: return "timed_out";
-		case Reason::REASON_WRONG_RESPONSE: return "wrong_response";
-		case Reason::REASON_CONNECTION_LOST: return "connection_lost";
-		default: return "core_crashed";
-		}
-	}();
 	const auto winner = dfr.winner != DRAW ? std::optional<uint8_t>(dfr.winner) : std::nullopt;
-	match->AddDuel(winner, reason, s.replayId, s.turnCounter);
+	match->AddDuel(winner, ReasonName(dfr.reason), s.replayId, s.turnCounter);
 	auto End = [&](Match::End end, std::optional<uint8_t> matchWinner) -> StateVariant
 	{
 		match->Finish(end, matchWinner);

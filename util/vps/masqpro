@@ -74,7 +74,7 @@ start_server() {
 	running && { echo "The $1 server is already running."; return 0; }
 	local image
 	image=$(<"$DIR/image")
-	mkdir -p "$DIR"/{replays,room-logs,sync,matches}
+	mkdir -p "$DIR"/{replays/bots,room-logs,sync,matches}
 	[[ -f $DIR/config.json ]] || docker run --rm "$image" cat config.json >"$DIR/config.json"
 	if exists; then docker rm -f "$NAME" >/dev/null; fi
 	local extra=()
@@ -90,7 +90,7 @@ start_server() {
 		-v "$DIR/replays:/multirole/replays" \
 		-v "$DIR/room-logs:/multirole/room-logs" \
 		-v "$DIR/sync:/multirole/sync" \
-		-v "$DIR/matches:/multirole/matches" \
+		-v "$DIR/matches:/multirole/matches" -e "MASQPRO_IMAGE=${image##*:}" \
 		"${extra[@]}" \
 		"$image" >/dev/null
 	# The first start downloads the cards.
@@ -172,6 +172,7 @@ start_bots() {
 		--cap-drop ALL --security-opt no-new-privileges \
 		--network "$NAME" --network-alias bots \
 		-v "$DIR/sync:/cards:ro" -e "MAX_BOTS=$(<"$DIR/bots")" \
+		-v "$DIR/replays/bots:/records" -e RECORDS=/records -e "MASQPRO_IMAGE=${image##*:}" \
 		"$image" >/dev/null
 	echo "The bots of the $1 server are running, $(<"$DIR/bots") at once."
 }

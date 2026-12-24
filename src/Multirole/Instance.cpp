@@ -93,6 +93,8 @@ Instance::Instance(const boost::json::value& cfg) :
 	RegRepos(scriptProvider, cfg.at("scriptProvider"));
 	RegRepos(banlistProvider, cfg.at("banlistProvider"));
 	RegRepos(coreProvider, cfg.at("coreProvider"));
+	for(auto& repo : repos)
+		repo.second.AddObserver(replayManager);
 	// Matches asked by the match service (MASQPro), off unless it is configured.
 	if(const auto* v = cfg.as_object().if_contains("matchApi"); v != nullptr)
 	{

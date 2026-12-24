@@ -3,12 +3,14 @@
 #include <filesystem>
 
 #include <boost/interprocess/sync/scoped_lock.hpp>
+#include <boost/json/serialize.hpp>
 
 #include "LogHandler.hpp"
 #define LOG_INFO(...) lh.Log(ServiceType::REPLAY_MANAGER, Level::INFO, __VA_ARGS__)
 #define LOG_WARN(...) lh.Log(ServiceType::REPLAY_MANAGER, Level::WARN, __VA_ARGS__)
 #define LOG_ERROR(...) lh.Log(ServiceType::REPLAY_MANAGER, Level::ERROR, __VA_ARGS__)
 #include "../I18N.hpp"
+#include "../libgit2.hpp"
 #include "../YGOPro/Replay.hpp"
 
 namespace Ignis::Multirole
@@ -91,11 +93,20 @@ void Service::ReplayManager::Save(uint64_t id, const YGOPro::Replay& replay) con
 	if(!save)
 		return;
 	const auto fn = dir / (std::to_string(id) + ".yrpX");
-	const auto& bytes = replay.Bytes();
-	if(std::fstream f(fn, IOS_BINARY_OUT); f.is_open())
-		f.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-	else
-		LOG_ERROR(I18N::REPLAY_MANAGER_UNABLE_TO_SAVE, fn.string());
+	Write(fn, replay.Bytes().data(), replay.Bytes().size());
+}
+
+void Service::ReplayManager::SaveBotDuel(uint64_t id, const YGOPro::Replay& replay, const boost::json::object& about) const noexcept
+{
+	if(!save)
+		return;
+	const auto folder = dir / "bots";
+	std::error_code ec; // Without the folder, writing fails and says so.
+	create_directory(folder, ec);
+	const auto name = std::to_string(id);
+	const auto text = boost::json::serialize(about);
+	Write(folder / (name + ".yrpX"), replay.Bytes().data(), replay.Bytes().size());
+	Write(folder / (name + ".json"), text.data(), text.size());
 }
 
 uint64_t Service::ReplayManager::NewId() noexcept
@@ -130,6 +141,57 @@ uint64_t Service::ReplayManager::NewId() noexcept
 	}
 	LOG_ERROR(I18N::REPLAY_MANAGER_CANNOT_WRITE_ID);
 	return 0U;
+}
+
+boost::json::object Service::ReplayManager::Commits() const
+{
+	std::scoped_lock lock(mCommits);
+	boost::json::object ret;
+	for(const auto& [name, commit] : commits)
+		ret.emplace(name, commit);
+	return ret;
+}
+
+void Service::ReplayManager::OnAdd(const std::filesystem::path& path, const PathVector& /*unused*/)
+{
+	ReadCommit(path);
+}
+
+void Service::ReplayManager::OnDiff(const std::filesystem::path& path, const GitDiff& /*unused*/)
+{
+	ReadCommit(path);
+}
+
+// private
+
+void Service::ReplayManager::Write(const std::filesystem::path& path, const void* data, std::size_t size) const noexcept
+{
+	std::fstream f(path, IOS_BINARY_OUT);
+	if(f.is_open())
+		f.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+	f.close();
+	if(f.fail())
+		LOG_ERROR(I18N::REPLAY_MANAGER_UNABLE_TO_SAVE, path.string());
+}
+
+void Service::ReplayManager::ReadCommit(const std::filesystem::path& path) noexcept
+{
+	// The paths of the settings end with a slash.
+	const auto name = (path.has_filename() ? path : path.parent_path()).filename().string();
+	std::string commit;
+	try
+	{
+		auto repo = Git::MakeUnique(git_repository_open, path.string().data());
+		git_oid oid;
+		Git::Check(git_reference_name_to_id(&oid, repo.get(), "HEAD"));
+		commit = git_oid_tostr_s(&oid);
+	}
+	catch(const std::exception& e)
+	{
+		LOG_ERROR(I18N::GIT_REPO_UPDATE_EXCEPT, e.what());
+	}
+	std::scoped_lock lock(mCommits);
+	commits.insert_or_assign(name, std::move(commit));
 }
 
 } // namespace Ignis::Multirole

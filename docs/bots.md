@@ -41,4 +41,20 @@ On the endpoint of [matches.md](matches.md), with the same key. `host` is the na
 
 Errors: 404 `not_host` (or there is no such room), 409 `no_bots_here`, 409 `room_full` (or the duel started).
 
+## Replays that are kept
+
+If `replayManager` saves replays, each duel against a bot is also kept in `replays/bots`, to study it and to train with it later. They are
+player data: do not publish them.
+
+- `<replay>.yrpX`: the replay with `Player 1` and so on in place of the names of people. The one in `replays` has the names.
+- `<replay>.json`: what the replay does not say. `players` has the `seat` in the replay (0 goes first), `bot` (its name, or `null` for a person),
+  the `wins` before this duel and the side deck. `winner` is a seat, or `null`. `reason`: `won` (by the rules of the game), `surrendered`,
+  `timed_out`, `wrong_response`, `connection_lost` or `core_crashed`. `server` is the version (its last part is the commit of MASQPro
+  with the engine), and `commits` those of the cards and scripts when the duel started. The same ones are needed to repeat the duel.
+- `<room>-<id>.bot.json`: written by the bot when it goes to a room: deck, model, versions and settings. `account` is the number of the
+  account that brought it. A boss plays without the search, whatever the settings say.
+- `<room>-<id>.bot.jsonl`: each choice of the bot and whether it searched (`decision`), and the end of each duel (`game`).
+
+Rooms use the same numbers again: the bot of a duel is the last one that went to that `room` before its `time`.
+
 The bots themselves: [bots/README.md](../bots/README.md).
