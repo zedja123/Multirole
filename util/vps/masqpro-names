@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""masqpro-names - Takes the names of the players out of old replays. "masqpro backup" runs it every day.
+
+  masqpro-names                                      The replays of all servers that are older than 90 days
+  masqpro-names <replay> <new file> [<bot's name>]   One replay, whatever its age. The original stays as it is
+
+The names become "Player 1" and so on, in the replay and in the one for the core inside it. Those of the bots stay, as
+replays/bots says which they are. Everything else is the same, so the duel can still be watched and repeated.
+"""
+import json
+import lzma
+import os
+import pathlib
+import struct
+import sys
+import time
+
+ROOT = pathlib.Path(os.environ.get("MASQPRO_ROOT", pathlib.Path.home() / "server"))
+DAYS = 90
+HEADER, NAME = 72, 40  # Bytes. See src/Multirole/YGOPro/Replay.cpp.
+YRPX, YRP, OLD_REPLAY, COMPRESSED, EXTENDED = 0x58707279, 0x31707279, 231, 0x1, 0x200
+
+
+def rename(data, at, bots):
+	"""Changes the names of the two teams, which start there. Returns where they end."""
+	number = 0
+	for _ in range(2):
+		count, = struct.unpack_from("<I", data, at)
+		at += 4
+		if count > 8 or at + NAME * count > len(data):
+			raise ValueError("this is not a list of players")
+		for _ in range(count):
+			if bytes(data[at:at + NAME]).decode("utf-16-le", "replace").split("\0")[0] not in bots:
+				number += 1
+				data[at:at + NAME] = f"Player {number}".encode("utf-16-le").ljust(NAME, b"\0")
+			at += NAME
+	return at
+
+
+def hide(data, bots=()):
+	"""The replay without names."""
+	kind, _, flags, _, size, _ = struct.unpack_from("<6I", data)
+	if kind != YRPX or flags & (COMPRESSED | EXTENDED) != COMPRESSED | EXTENDED:
+		raise ValueError("not a replay of the server")
+	first = data[24]
+	filters = [dict(id=lzma.FILTER_LZMA1, lc=first % 9, lp=first // 9 % 5, pb=first // 45, dict_size=struct.unpack_from("<I", data, 25)[0])]
+	body = bytearray(lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=filters).decompress(data[HEADER:], size))
+	if len(body) != size:
+		raise ValueError("the replay is cut")
+	old = bytes(body)
+	at, inside = rename(body, 0, bots) + 8, 0
+	while at < size:
+		length, = struct.unpack_from("<I", body, at + 1)
+		if body[at] == OLD_REPLAY:
+			if struct.unpack_from("<I", body, at + 5)[0] != YRP:
+				raise ValueError("the replay inside is unknown")
+			part = body[at + 5:at + 5 + length]
+			rename(part, HEADER, bots)
+			body[at + 5:at + 5 + length] = part
+			inside += 1
+		at += 5 + length
+	if at != size or inside != 1:
+		raise ValueError("the messages are not complete")
+	if body == old:
+		return data
+	return data[:HEADER] + lzma.compress(bytes(body), lzma.FORMAT_RAW, filters=filters)
+
+
+def write(path, data, like):
+	"""In one step, so that nobody finds half a replay."""
+	part = path.with_name(path.name + ".part")
+	part.write_bytes(data)
+	stat = like.stat()
+	part.chmod(stat.st_mode & 0o777)
+	os.utime(part, (stat.st_atime, stat.st_mtime))
+	part.replace(path)
+
+
+def server(folder, now):
+	"""Returns how many replays changed, and how many could not be read."""
+	done = folder / "names-hidden"  # Up to this number nothing is left to do.
+	last = int(done.read_text()) if done.exists() else 0
+	changed, failed, reached = 0, 0, last
+	for number, path in sorted((int(p.stem), p) for p in folder.glob("*.yrpX") if p.stem.isdecimal()):
+		if number <= last:
+			continue
+		if path.stat().st_mtime > now - DAYS * 86400:
+			break
+		try:
+			about = folder / "bots" / f"{number}.json"
+			bots = {p["bot"] for p in json.loads(about.read_text())["players"]} - {None} if about.exists() else ()
+			data = path.read_bytes()
+			new = hide(data, bots)
+			if new is not data:
+				write(path, new, path)
+				changed += 1
+		except (OSError, ValueError, KeyError, TypeError, IndexError, struct.error, lzma.LZMAError) as e:
+			print(f"{path}: {e}", file=sys.stderr)
+			failed += 1
+		if not failed:  # The first one that fails is tried again every day.
+			reached = number
+	if reached != last:
+		done.write_text(f"{reached}\n")
+	return changed, failed
+
+
+def main():
+	if len(sys.argv) in (3, 4):
+		path, new = map(pathlib.Path, sys.argv[1:3])
+		if new.exists():
+			sys.exit(f"{new} exists already.")
+		write(new, hide(path.read_bytes(), sys.argv[3:]), path)
+		return
+	if len(sys.argv) != 1:
+		sys.exit(__doc__)
+	total = failures = 0
+	for name in "live", "test":
+		folder = ROOT / name / "replays"
+		if folder.is_dir():
+			changed, failed = server(folder, time.time())
+			total, failures = total + changed, failures + failed
+	if total:
+		print(f"Took the names out of {total} replays.")
+	if failures:
+		sys.exit(f"{failures} replays could not be read and may still have names.")
+
+
+if __name__ == "__main__":
+	main()

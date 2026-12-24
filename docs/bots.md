@@ -46,7 +46,7 @@ Errors: 404 `not_host` (or there is no such room), 409 `no_bots_here`, 409 `room
 If `replayManager` saves replays, each duel against a bot is also kept in `replays/bots`, to study it and to train with it later. They are
 player data: do not publish them.
 
-- `<replay>.yrpX`: the replay with `Player 1` and so on in place of the names of people. The one in `replays` has the names.
+- `<replay>.yrpX`: the replay with `Player 1` and so on in place of the names of people. The one in `replays` has the names for 90 days (`util/vps/masqpro-names`).
 - `<replay>.json`: what the replay does not say. `players` has the `seat` in the replay (0 goes first), `bot` (its name, or `null` for a person),
   the `wins` before this duel and the side deck. `winner` is a seat, or `null`. `reason`: `won` (by the rules of the game), `surrendered`,
   `timed_out`, `wrong_response`, `connection_lost` or `core_crashed`. `server` is the version (its last part is the commit of MASQPro
