@@ -350,7 +350,20 @@ bool Context::TryEmplaceDuelist(Client& client, Client::PosType hint) noexcept
 	if(hostInfo.IsMultiplayer())
 	{
 		// One player per position; start looking from the hinted one.
-		const auto count = static_cast<uint8_t>(hostInfo.t0Count);
+		auto count = static_cast<uint8_t>(hostInfo.t0Count);
+		if(hostInfo.IsTeamAgainstBoss())
+		{
+			// The last position is for the boss, and only for the boss.
+			count--;
+			if(client.IsBot())
+			{
+				const Client::PosType p = {count, uint8_t(0U)};
+				if(!client.IsBoss() || !duelists.emplace(p, &client).second)
+					return false;
+				client.SetPosition(p);
+				return true;
+			}
+		}
 		for(uint8_t i = 0U; i < count; i++)
 		{
 			const Client::PosType p = {(hint.first + i) % count, uint8_t(0U)};

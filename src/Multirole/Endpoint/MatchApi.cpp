@@ -298,7 +298,8 @@ boost::json::object MatchApi::CreateMatch(const boost::json::object& request)
 			Refuse(http::status::unprocessable_entity, "unknown ban list");
 	}
 	constexpr uint64_t DUEL_MODE_MR5 = 0x2E800U;
-	const auto flags = Number<uint64_t>(o, "duelFlags", DUEL_MODE_MR5) & ~YGOPro::HostInfo::DUEL_MULTIPLAYER;
+	const auto flags = Number<uint64_t>(o, "duelFlags", DUEL_MODE_MR5) &
+		~(YGOPro::HostInfo::DUEL_MULTIPLAYER | YGOPro::HostInfo::DUEL_BOSS);
 	hi.duelFlagsLow = static_cast<uint32_t>(flags);
 	hi.duelFlagsHigh = static_cast<uint32_t>(flags >> 32U);
 	hi.allowed = Number<uint8_t>(o, "allowed", YGOPro::ALLOWED_CARDS_OCG_TCG, YGOPro::ALLOWED_CARDS_PRERELEASE_CUSTOM);
@@ -346,7 +347,7 @@ boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::jso
 	// Who is not the host does not learn whether the room exists.
 	if(room == nullptr || !room->IsHost(std::string(request.at("host").as_string())))
 		Refuse(http::status::not_found, "not_host");
-	if(!room->SuitsBots())
+	if(!room->SuitsBots() && !room->SuitsBoss())
 		Refuse(http::status::conflict, "no_bots_here");
 	if(what == "/decks")
 	{
@@ -362,6 +363,8 @@ boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::jso
 					fitted = boost::json::object{{"main", deck.at("main")}, {"side", deck.at("side")}};
 				continue;
 			}
+			if(!room->SuitsBots())
+				continue;
 			if(const auto d = room->FitDeck({Codes(deck.as_object(), "main"), Codes(deck.as_object(), "side")}, spares); d)
 				fitted = boost::json::object{{"main", boost::json::array(d->main.begin(), d->main.end())}, {"side", boost::json::array(d->side.begin(), d->side.end())}};
 		}
@@ -373,9 +376,9 @@ boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::jso
 		std::string ticket(request.at("ticket").as_string());
 		CheckSeat(name, ticket);
 		const bool boss = Flag(request, "boss", false);
-		if(boss && !room->SuitsBoss())
+		if(!(boss ? room->SuitsBoss() : room->SuitsBots()))
 			Refuse(http::status::conflict, "no_bots_here");
-		if(room->Started() || room->DuelistNames().usedCount >= 2U)
+		if(!room->HasPlaceForBot())
 			Refuse(http::status::conflict, "room_full");
 		room->InviteBot({std::move(name), boss}, std::move(ticket));
 		return {};
