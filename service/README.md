@@ -20,6 +20,7 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
 | `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused in the ranking with custom cards. Empty: not checked |
 | `GITHUB_API` | Where that commit is read. Default: `https://api.github.com`; only tests change it |
+| `RULINGS_URL` | Site of the official rulings for `/ruling`. Default: `https://db.ygoresources.com`; only tests change it |
 | `DATABASE`, `PORT` | Default: `data/service.db`, 8080 |
 
 - `node src/backup.ts <file>` copies the database while the service runs.

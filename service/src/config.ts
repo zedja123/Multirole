@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { type Ranking, rankings } from "./rankings.ts";
 
 export interface Config {
@@ -13,6 +14,8 @@ export interface Config {
   /** Address of the bots for rooms (bots/), or nothing without them. */
   botsUrl: string;
   discord: { id: string; secret: string; token: string; url: string; cdn: string };
+  /** Site of the official rulings, and the file that keeps what was read there. */
+  rulings: { url: string; cache: string };
   /** The oldest MASQPro that can play ranked matches. */
   minVersion: string;
   /** Where the custom cards are, to tell clients that do not have the current ones. */
@@ -32,10 +35,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const publicUrl = (env.PUBLIC_URL || "http://localhost:8080").replace(/\/+$/, "");
   const [repo, branch] = (env.CARDS_REPO ?? "zedja123/ZedjaCustomCards@main").split("@");
+  const database = env.DATABASE || "data/service.db";
   const keyFile = env.MATCH_API_KEY_FILE ?? "/run/secrets/match-api.key";
   return {
     port: Number(env.PORT || 8080),
-    database: env.DATABASE || "data/service.db",
+    database,
     publicUrl,
     downloadUrl: env.DOWNLOAD_URL || "https://github.com/zedja123/MASQPro/releases/latest/download/MASQProSetup.exe",
     game: { host: env.GAME_HOST || new URL(publicUrl).hostname, port: Number(env.GAME_PORT || 7911) },
@@ -50,6 +54,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       token: env.DISCORD_BOT_TOKEN || "",
       url: env.DISCORD_URL || "https://discord.com",
       cdn: env.DISCORD_CDN || env.DISCORD_URL || "https://cdn.discordapp.com",
+    },
+    rulings: {
+      url: (env.RULINGS_URL || "https://db.ygoresources.com").replace(/\/+$/, ""),
+      cache: database === ":memory:" ? database : join(dirname(database), "rulings.db"),
     },
     minVersion: env.MIN_VERSION || "0",
     cards: repo ? { url: `${env.GITHUB_API || "https://api.github.com"}/repos/${repo}/commits/${branch || "HEAD"}` } : null,

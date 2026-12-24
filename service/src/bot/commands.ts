@@ -44,5 +44,13 @@ export const commands: RESTPostAPIApplicationCommandsJSONBody[] = [
 				.addChoices(rankings.map(({ id, name }) => ({ name, value: id }))),
 		)
 		.toJSON(),
+	command("ruling", "Official answers of Konami about a card, or about two cards together")
+		.addStringOption((option) =>
+			option.setName("card").setDescription("Name of an official card").setRequired(true).setAutocomplete(true).setMaxLength(100),
+		)
+		.addStringOption((option) =>
+			option.setName("with").setDescription("A second card, for how the two work together").setAutocomplete(true).setMaxLength(100),
+		)
+		.toJSON(),
 	command("masqpro", "Download MASQPro, sign in, or add this bot to a server").toJSON(),
 ];

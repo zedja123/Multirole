@@ -4,6 +4,7 @@ import { BackendError, type BotBackend, type ChallengeResult, type PublicProfile
 import { serverInviteUrl, startBot, type Bot } from "../../src/bot/bot.ts";
 import { buttonId, parseButtonId } from "../../src/bot/challenge.ts";
 import { formats } from "../../src/bot/formats.ts";
+import { Rulings } from "../../src/rulings.ts";
 import { APPLICATION_ID, CALL_ID, CHANNEL_ID, FakeDiscord, GUILD_ID } from "./fake-discord.ts";
 
 // In fake-discord.ts, ids that end in 9 are bots.
@@ -52,6 +53,7 @@ class FakeBackend implements BotBackend {
 let discord: FakeDiscord;
 let backend: FakeBackend;
 let bot: Bot;
+let rulings: Rulings;
 
 async function start(challengeMs?: number): Promise<void> {
 	await connect(challengeMs);
@@ -62,6 +64,7 @@ async function connect(challengeMs?: number): Promise<void> {
 	bot = await startBot(backend, {
 		token: "fake",
 		applicationId: APPLICATION_ID,
+		rulings,
 		clientOptions: { rest: { api: discord.api } },
 		challengeMs,
 		retryMs: 50,
@@ -72,12 +75,14 @@ async function connect(challengeMs?: number): Promise<void> {
 beforeEach(async () => {
 	discord = new FakeDiscord();
 	backend = new FakeBackend();
+	rulings = new Rulings({ url: "http://127.0.0.1:9", cache: ":memory:" });
 	await discord.start();
 });
 
 afterEach(async () => {
 	await bot.stop();
 	await discord.stop();
+	rulings.close();
 });
 
 /** Sends /duel from Ana to Bruno and gives the ids of the two buttons. */
@@ -91,7 +96,7 @@ async function challenge(options: Record<string, string | number> = {}) {
 test("registers its commands for servers and for accounts", async () => {
 	await start();
 	const { body } = await discord.waitFor("PUT", `/applications/${APPLICATION_ID}/commands`);
-	assert.deepEqual(body.map((command: any) => command.name), ["duel", "rank", "ladder", "masqpro"]);
+	assert.deepEqual(body.map((command: any) => command.name), ["duel", "rank", "ladder", "ruling", "masqpro"]);
 	assert.deepEqual(body[0].integration_types, [0, 1]);
 	assert.deepEqual(body[0].options[1].choices.map((choice: any) => choice.value), formats.map((format) => format.id));
 });

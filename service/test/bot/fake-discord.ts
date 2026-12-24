@@ -134,6 +134,16 @@ export class FakeDiscord {
 		return (await this.waitFor("POST", `/webhooks/${APPLICATION_ID}/${token}`)).body;
 	}
 
+	/** What a player has typed in an option so far. */
+	autocomplete(name: string, option: string, value: string, from: InteractionOptions): string {
+		return this.#interaction(4, { id: "700", name, type: 1, options: [{ name: option, type: 3, value, focused: true }] }, from);
+	}
+
+	/** Chooses an option of a menu. */
+	choose(customId: string, value: string, from: InteractionOptions): string {
+		return this.#interaction(3, { custom_id: customId, component_type: 3, values: [value] }, from, message("800000000000000001"));
+	}
+
 	/** Chooses users in a menu of a channel. */
 	select(customId: string, channelId: string, chosen: string[], from: InteractionOptions): string {
 		const users = Object.fromEntries(chosen.map((id) => [id, user(id)]));
