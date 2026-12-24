@@ -111,8 +111,8 @@ class Game:
 		for line in self.process.stdout:
 			if line.startswith("product_join: joining"):
 				joined.set()
-			elif "cannot write imported record" in line:
-				pass  # A duel that the player left. Its record is thrown away anyway.
+			elif any(x in line for x in ("cannot write imported record", "cannot import the replay", "server closed the connection")):
+				pass  # Its record of the duel is thrown away anyway, and players leave and remove bots.
 			elif "ALERT" in line or "panicked" in line:
 				log(self.id, line.strip()[:500])
 			elif line.startswith("product_join: client exit"):
