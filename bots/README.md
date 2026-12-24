@@ -10,14 +10,9 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
 - `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 to 4 players.
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
-<<<<<<< HEAD
-  other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
-  without the search if that fails. The bot keeps the Xyz Materials in mind, which our server does not list again after each change, and
-  the engine of the search puts them in the order of the real duel.
-=======
-  other Summons in place of the usual ones, accepts another duel after a single one, writes down what its search weighed, chooses rock, paper or scissors by chance, and goes on
-  without the search if that fails.
->>>>>>> origin/master
+  other Summons in place of the usual ones, accepts another duel after a single one, writes down what its search weighed, chooses rock,
+  paper or scissors by chance, and goes on without the search if that fails. The bot keeps the Xyz Materials in mind, which our server does
+  not list again after each change, and the engine of the search puts them in the order of the real duel.
 - `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
   (`--deck-refills`).
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
@@ -39,7 +34,7 @@ With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds 
 A boss plays without the search, because the search does not know its rules.
 
 The search repeats the duel in a second engine, which has the official cards only. If it can't come to the same position, the policy plays
-alone: so it is after most effects of custom cards, whoever plays them. The log says after each duel how many moves were searched
+alone. So it does in each duel as soon as a custom card is seen. The log says after each duel how many moves were searched
 (`searched`), how often the search failed (`det_skip`) and the most frequent reasons.
 
 An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything
