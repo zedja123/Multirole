@@ -36,6 +36,8 @@ async function setUp(ratings: number[]) {
     async confirm(id: string) {
       results = results.filter((r) => r.id !== id);
     },
+    fitDecks: async () => [],
+    async inviteBot() {},
   };
   const matches = new Matches(db, accounts, server, () => now);
   await matches.poll();

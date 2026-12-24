@@ -10,6 +10,8 @@ export interface Config {
   /** Address of the game server for players. */
   game: { host: string; port: number };
   multirole: { url: string; key: string };
+  /** Address of the bots for rooms (bots/), or nothing without them. */
+  botsUrl: string;
   discord: { id: string; secret: string; token: string; url: string; cdn: string };
   /** The oldest MASQPro that can play ranked matches. */
   minVersion: string;
@@ -41,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       url: env.MULTIROLE_URL || "http://server:7980",
       key: existsSync(keyFile) ? readFileSync(keyFile, "utf8").trim() : "",
     },
+    botsUrl: env.BOTS_URL || "",
     discord: {
       id: env.DISCORD_APP_ID || "",
       secret: env.DISCORD_CLIENT_SECRET || "",

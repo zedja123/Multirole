@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { Accounts } from "./accounts.ts";
 import type { BotBackend } from "./bot-backend.ts";
+import { Bots } from "./bots.ts";
 import type { Config } from "./config.ts";
 import { openDb } from "./db.ts";
 import { Discord } from "./discord.ts";
@@ -23,7 +24,8 @@ export interface Service {
 export async function startService(config: Config): Promise<Service> {
   const db = openDb(config.database);
   const accounts = new Accounts(db);
-  const matches = new Matches(db, accounts, connectMultirole(config.multirole.url, config.multirole.key));
+  const multirole = connectMultirole(config.multirole.url, config.multirole.key);
+  const matches = new Matches(db, accounts, multirole);
 
   let cards: string | null = null;
   async function readCards(): Promise<void> {
@@ -42,7 +44,7 @@ export async function startService(config: Config): Promise<Service> {
     }
   }
 
-  const web = createWeb({ config, accounts, matches, discord: new Discord(config, accounts), cards: () => cards });
+  const web = createWeb({ config, accounts, matches, bots: new Bots(config.botsUrl, multirole), discord: new Discord(config, accounts), cards: () => cards });
   await new Promise<void>((resolve, reject) => web.once("error", reject).listen(config.port, resolve));
 
   let stopped = false;

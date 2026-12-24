@@ -1,8 +1,12 @@
 #ifndef ROOM_INSTANCE_HPP
 #define ROOM_INSTANCE_HPP
+#include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/io_context_strand.hpp>
@@ -30,6 +34,7 @@ public:
 		YGOPro::BanlistPtr banlist;
 		YGOPro::HostInfo hostInfo;
 		std::unique_ptr<Match> match; // Only if the match service asked for it.
+		std::string hostAccount{}; // Name in the pass of who creates it, if they have one.
 	};
 
 	// Ctor and registering.
@@ -43,6 +48,22 @@ public:
 
 	// Get the match that the match service asked for, if it is one.
 	Match* GetMatch() const noexcept;
+
+	// Whether that account created the room and can bring a bot (MASQPro).
+	bool IsHost(std::string_view account) const noexcept;
+
+	// Whether bots can play in this kind of room: one against one, in the
+	// usual field.
+	bool SuitsBots() const noexcept;
+
+	// See Context. Can be called from any thread.
+	std::optional<Context::FittedDeck> FitDeck(Context::FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept;
+
+	// Lets a bot in, with the ticket as password. A new one replaces it.
+	void InviteBot(std::string name, std::string ticket) noexcept;
+
+	// Gives the name of the bot, once.
+	std::optional<std::string> TakeBotInvite(std::string_view ticket) noexcept;
 
 	// Keeps the room of a match open while its players come.
 	void Hold(std::chrono::seconds time) noexcept;
@@ -78,6 +99,7 @@ private:
 	const std::string notes;
 	const std::string pass;
 	const std::unique_ptr<Match> match;
+	const std::string hostAccount;
 	Context ctx;
 
 	StateVariant state;
@@ -85,6 +107,9 @@ private:
 
 	std::set<std::string> kicked;
 	mutable std::mutex mKicked;
+
+	std::optional<std::pair<std::string, std::string>> botInvite; // Ticket and name.
+	std::mutex mBotInvite;
 };
 
 } // namespace Ignis::Multirole::Room

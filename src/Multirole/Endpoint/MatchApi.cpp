@@ -1,5 +1,6 @@
 #include "MatchApi.hpp"
 
+#include <charconv>
 #include <limits>
 #include <optional>
 #include <random>
@@ -37,6 +38,9 @@ namespace json = boost::json;
 constexpr auto TIMEOUT = std::chrono::seconds(10);
 constexpr std::size_t MAX_BODY = 64U * 1024U;
 constexpr std::string_view MATCHES = "/v1/matches";
+constexpr std::string_view ROOMS = "/v1/rooms/";
+constexpr std::size_t MAX_TEXT = 19U; // UTF-16 units of a name or password.
+constexpr std::size_t MIN_TICKET = 16U;
 
 // An answer other than the usual one.
 struct Refusal
@@ -75,6 +79,24 @@ bool Flag(const json::object& o, std::string_view name, bool def)
 {
 	const auto* v = o.if_contains(name);
 	return v == nullptr ? def : v->as_bool();
+}
+
+// Refuses what does not fit in the messages of the client.
+void CheckSeat(std::string_view name, std::string_view ticket)
+{
+	const auto units = YGOPro::UTF8ToUTF16(name).size();
+	if(units == 0U || units > MAX_TEXT)
+		Refuse(http::status::bad_request, "invalid name");
+	if(ticket.size() < MIN_TICKET || ticket.size() > MAX_TEXT || !MatchReports::IsValidId(std::string(ticket)))
+		Refuse(http::status::bad_request, "invalid ticket");
+}
+
+std::vector<uint32_t> Codes(const json::object& deck, std::string_view name)
+{
+	std::vector<uint32_t> codes;
+	for(const auto& code : deck.at(name).as_array())
+		codes.push_back(code.to_number<uint32_t>());
+	return codes;
 }
 
 YGOPro::DeckLimits::Boundary Limits(const json::object& o, std::string_view name, YGOPro::DeckLimits::Boundary def)
@@ -180,6 +202,12 @@ private:
 				Refuse(http::status::not_found, "there is no such result");
 			return {};
 		}
+		if(target.substr(0U, ROOMS.size()) == ROOMS)
+		{
+			if(request.method() != http::verb::post)
+				Refuse(http::status::method_not_allowed, "use POST");
+			return api.HandleRoom(target.substr(ROOMS.size()), json::parse(request.body()).as_object());
+		}
 		Refuse(http::status::not_found, "there is nothing here");
 	}
 };
@@ -233,8 +261,6 @@ void MatchApi::DoAccept()
 
 boost::json::object MatchApi::CreateMatch(const boost::json::object& request)
 {
-	constexpr std::size_t MAX_TEXT = 19U; // UTF-16 units of a name or password.
-	constexpr std::size_t MIN_TICKET = 16U;
 	const std::string id(request.at("id").as_string());
 	if(!MatchReports::IsValidId(id))
 		Refuse(http::status::bad_request, "invalid id");
@@ -247,11 +273,7 @@ boost::json::object MatchApi::CreateMatch(const boost::json::object& request)
 		auto& p = match.players[i];
 		p.name = players[i].at("name").as_string();
 		p.ticket = players[i].at("ticket").as_string();
-		const auto name = YGOPro::UTF8ToUTF16(p.name);
-		if(name.empty() || name.size() > MAX_TEXT)
-			Refuse(http::status::bad_request, "invalid name");
-		if(p.ticket.size() < MIN_TICKET || p.ticket.size() > MAX_TEXT || !MatchReports::IsValidId(p.ticket))
-			Refuse(http::status::bad_request, "invalid ticket");
+		CheckSeat(p.name, p.ticket);
 	}
 	if(match.players[0U].ticket == match.players[1U].ticket)
 		Refuse(http::status::bad_request, "the tickets must be different");
@@ -306,6 +328,42 @@ boost::json::object MatchApi::CreateMatch(const boost::json::object& request)
 	const auto room = lobby.MakeRoom(info);
 	room->Hold(hold);
 	return {{"room", info.id}};
+}
+
+boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::json::object& request)
+{
+	uint32_t id{};
+	const auto [ptr, ec] = std::from_chars(path.data(), path.data() + path.size(), id);
+	const auto what = path.substr(static_cast<std::size_t>(ptr - path.data()));
+	const auto room = ec == std::errc() ? lobby.GetRoomById(id) : nullptr;
+	// Who is not the host does not learn whether the room exists.
+	if(room == nullptr || !room->IsHost(std::string(request.at("host").as_string())))
+		Refuse(http::status::not_found, "not_host");
+	if(!room->SuitsBots())
+		Refuse(http::status::conflict, "no_bots_here");
+	if(what == "/decks")
+	{
+		boost::json::array decks;
+		const auto spares = Codes(request, "spares");
+		for(const auto& deck : request.at("decks").as_array())
+		{
+			auto& fitted = decks.emplace_back(nullptr);
+			if(const auto d = room->FitDeck({Codes(deck.as_object(), "main"), Codes(deck.as_object(), "side")}, spares); d)
+				fitted = boost::json::object{{"main", boost::json::array(d->main.begin(), d->main.end())}, {"side", boost::json::array(d->side.begin(), d->side.end())}};
+		}
+		return {{"decks", std::move(decks)}};
+	}
+	if(what == "/bot")
+	{
+		std::string name(request.at("name").as_string());
+		std::string ticket(request.at("ticket").as_string());
+		CheckSeat(name, ticket);
+		if(room->Started() || room->DuelistNames().usedCount >= 2U)
+			Refuse(http::status::conflict, "room_full");
+		room->InviteBot(std::move(name), std::move(ticket));
+		return {};
+	}
+	Refuse(http::status::not_found, "there is nothing here");
 }
 
 } // namespace Ignis::Multirole::Endpoint

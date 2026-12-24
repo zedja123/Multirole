@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Account, Accounts, WayBack } from "./accounts.ts";
+import { type BotError, BotFailure, type Bots } from "./bots.ts";
 import type { Config } from "./config.ts";
 import type { Discord } from "./discord.ts";
 import type { Matches, QueueError } from "./matches.ts";
@@ -16,6 +17,17 @@ class HttpError extends Error {
     this.status = status;
   }
 }
+
+const BOT_STATUS: Record<BotError, number> = {
+  bots_off: 503,
+  bots_full: 503,
+  server_down: 503,
+  no_such_bot: 400,
+  not_host: 403,
+  no_bots_here: 409,
+  room_full: 409,
+  deck_refused: 409,
+};
 
 /** Counts for each address in windows of a minute. */
 class Limiter {
@@ -48,13 +60,16 @@ export interface Parts {
   config: Config;
   accounts: Accounts;
   matches: Matches;
+  bots: Bots;
   discord: Discord;
   /** The current version of the custom cards, or null if it is not known. */
   cards(): string | null;
 }
 
-export function createWeb({ config, accounts, matches, discord, cards }: Parts): Server {
+export function createWeb({ config, accounts, matches, bots, discord, cards }: Parts): Server {
   const signIns = new Limiter(20);
+  // Loading a bot is the most expensive thing that a player can ask for.
+  const botCalls = new Limiter(10);
 
   const profile = (a: Account) => publicProfile(a, accounts, config.rankings);
   const rankingOf = (id: string | null) => {
@@ -181,6 +196,17 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
         matches.leave(account.id);
         return state(account);
       }
+      case "GET /v1/bots": {
+        const account = me();
+        return { bots: await bots.list(account, roomId(Number(url.searchParams.get("room")))) };
+      }
+      case "POST /v1/bots": {
+        const account = me();
+        botCalls.check(String(account.id));
+        const body = await readJson(req);
+        await bots.add(account, roomId(body.room), text(body, "bot"));
+        return {};
+      }
       case "GET /v1/status":
         return state(me());
       case "GET /v1/history":
@@ -225,7 +251,8 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
       if (!url.pathname.startsWith("/v1/")) return await web(req, res, url);
       const answer = await api(req, url);
       sendJson(res, 200, answer);
-    } catch (e) {
+    } catch (error) {
+      const e = error instanceof BotFailure ? new HttpError(BOT_STATUS[error.code], error.code) : error;
       const known = e instanceof HttpError;
       if (!known) console.error("Request failed:", e);
       if (res.headersSent) return void res.destroy();
@@ -278,6 +305,11 @@ function wayBack(sent: string): WayBack | undefined {
   const port = body?.port;
   if (typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535) return { port };
   return body?.app === true ? "app" : undefined;
+}
+
+function roomId(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 0xffffffff) throw new HttpError(400, "bad_request");
+  return value;
 }
 
 function text(body: Record<string, unknown>, name: string): string {

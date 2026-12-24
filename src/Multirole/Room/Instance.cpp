@@ -1,5 +1,7 @@
 #include "Instance.hpp"
 
+#include "../YGOPro/Constants.hpp"
+
 namespace Ignis::Multirole::Room
 {
 
@@ -10,6 +12,7 @@ Instance::Instance(CreateInfo& info) noexcept
 	notes(std::move(info.notes)),
 	pass(std::move(info.pass)),
 	match(std::move(info.match)),
+	hostAccount(std::move(info.hostAccount)),
 	ctx({
 		info.svc,
 		tagg,
@@ -36,6 +39,39 @@ bool Instance::Started() const noexcept
 Match* Instance::GetMatch() const noexcept
 {
 	return match.get();
+}
+
+bool Instance::IsHost(std::string_view account) const noexcept
+{
+	return !hostAccount.empty() && hostAccount == account;
+}
+
+bool Instance::SuitsBots() const noexcept
+{
+	const auto& hi = HostInfo();
+	return match == nullptr && !hi.IsMultiplayer() && hi.t0Count == 1 && hi.t1Count == 1 &&
+		hi.extraRules == 0U && (hi.duelFlagsLow & (DUEL_RELAY | DUEL_3_COLUMNS_FIELD)) == 0U;
+}
+
+std::optional<Context::FittedDeck> Instance::FitDeck(Context::FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept
+{
+	return ctx.FitDeck(std::move(deck), spares);
+}
+
+void Instance::InviteBot(std::string name, std::string ticket) noexcept
+{
+	std::scoped_lock lock(mBotInvite);
+	botInvite.emplace(std::move(ticket), std::move(name));
+}
+
+std::optional<std::string> Instance::TakeBotInvite(std::string_view ticket) noexcept
+{
+	std::scoped_lock lock(mBotInvite);
+	if(!botInvite || botInvite->first != ticket || Started())
+		return std::nullopt;
+	auto name = std::move(botInvite->second);
+	botInvite.reset();
+	return name;
 }
 
 void Instance::Hold(std::chrono::seconds time) noexcept

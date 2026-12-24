@@ -52,6 +52,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro update live <image>` | Changes the version, after the last duel. If the new one does not start, the old one returns. |
 | `masqpro back live` | Returns to the version before |
 | `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
+| `masqpro bots live 4` | Lets players bring up to 4 bots at once to their rooms. `off` ends it |
 | `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies |
 
 `test` instead of `live` does the same for the test server.
@@ -73,6 +74,13 @@ restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup
 - **One bot, one server:** live and test can't have the same bot token, because both copies would answer.
 - **Key between the two:** `match-api.key` is made on the first start. They talk over a private network with no open
   port.
+
+### Bots for online rooms
+
+`masqpro bots <server> 4` lets players bring up to 4 [bots](../../bots/README.md) at once to the rooms that they host, in a third container,
+`masqpro-<server>-bots`. It needs the accounts service, up to 1.5 GB of memory, and gives way to the server when the processor is busy.
+`masqpro bots <server> off` ends it, and `masqpro logs <server> bots` shows what they did. Duels against other players go on
+meanwhile.
 
 ### Web address
 

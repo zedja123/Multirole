@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Whole duels in rooms of a real server: a player signs in, hosts a room, asks the service for a bot (bots/), and plays
+against it. The player is the same program as the bot, behind a proxy that signs it in like the client does.
+
+  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 100]
+
+<DECKLIGHT> is the folder /decklight of the image of bots/, and <cards> the folder "sync" of a server that ran before.
+Needs node, and `npm ci` in service/.
+"""
+import argparse
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "test/matches"))
+import match_test as mt
+import service_test as st
+import sign_in_test as si
+
+BOTS = 18602
+KICK, CREATE, CREATED = 0x24, 0x11, 0x11
+
+
+def start_server(build, work, cards):
+	config = json.loads((ROOT / "util/vps/config.json").read_text())
+	config.update(roomHostingPort=mt.ROOMS, lobbyListingPort=mt.LIST, lobbyMaxConnections=-1,
+	              matchApi=dict(address="127.0.0.1", port=mt.API, path="./matches/", keyFile="./key", requireSignIn=True))
+	for i, r in enumerate(config["repos"]):
+		r.update(remote=f"file://{cards / r['name']}", webhookPort=18590 + i)
+		r.pop("updateMinutes", None)
+	(work / "key").write_text(mt.KEY)
+	(work / "config.json").write_text(json.dumps(config))
+	for x in ("multirole", "hornet"):
+		os.symlink((build / x).resolve(), work / x)
+	for x in ("sync", "tmp", "replays", "room-logs", "matches"):
+		(work / x).mkdir()
+	env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="*")
+	process = subprocess.Popen(["./multirole"], cwd=work, env=env, stdout=open(work / "server.log", "w"), stderr=subprocess.STDOUT)
+	st.until(lambda: socket.socket().connect_ex(("127.0.0.1", mt.API)) == 0, 60)
+	return process
+
+
+class Host:
+	"""Hosts a room with a program that plays by itself."""
+	def __init__(self, name, deck, decklight, work, best_of=1, allowed=2):
+		self.name, self.best_of, self.allowed, self.room, self.names = name, best_of, allowed, None, []
+		door = socket.create_server(("127.0.0.1", 0))
+		threading.Thread(target=self.proxy, args=(door,), daemon=True).start()
+		self.out = work / f"host.{name}.{time.time_ns()}.log"
+		sync = work / "sync"
+		self.process = subprocess.Popen(
+			[str(x) for x in (decklight / "product_join", "--create", "--rule", 3, "--host", "127.0.0.1", "--port", door.getsockname()[1], "--name", "typed",
+			                  "--deck", ROOT / f"bots/decks/{deck}.ydk", "--seed", 1, "--onnx", decklight / "nets/base",
+			                  "--s1-table", decklight / "s1_lookup.json", "--opp-deck-prior", decklight / "prior", "--cdb-dir", sync / "databases",
+			                  "--scripts-dir", sync / "scripts", "--extra-dir", sync / "custom", "--stale-cards-ok", "--record-dir", work / "records",
+			                  "--no-stream-record", "--conf-skip", 0, "--timeout", 200)],
+			env=os.environ | dict(YGO_OCGCORE_RS=str(decklight / "libocgcore_rs.so"), YGO_CAPI_RS=str(decklight / "libygoenv_capi_rs.so"),
+			                      ORT_DYLIB_PATH=str(decklight / "libonnxruntime.so"), YGO_EMB=str(decklight / "cards.npz"), YGO_RS_CDB_DIR=str(sync / "databases")),
+			stdout=open(self.out, "w"), stderr=subprocess.STDOUT)
+		st.until(lambda: self.room or self.process.poll() is not None, 40)
+		assert self.room, self.out.read_text()
+
+	def proxy(self, door):
+		client, self.server = door.accept()[0], socket.create_connection(("127.0.0.1", mt.ROOMS))
+		threading.Thread(target=self.pump, args=(self.server, client, self.from_server), daemon=True).start()
+		self.pump(client, self.server, self.from_client)
+
+	def pump(self, source, to, change):
+		buffer = b""
+		try:
+			while data := source.recv(1 << 16):
+				buffer += data
+				while len(buffer) >= 2 and len(buffer) >= 2 + (n := struct.unpack_from("<H", buffer)[0]):
+					m = change(buffer[2], bytearray(buffer[3:2 + n]))
+					to.sendall(struct.pack("<HB", len(m) + 1, buffer[2]) + m)
+					buffer = buffer[2 + n:]
+		except OSError:
+			pass
+		for s in (source, to):
+			try:
+				s.shutdown(socket.SHUT_RDWR)
+			except OSError:
+				pass
+
+	def from_client(self, kind, body):
+		if kind == mt.PLAYER_INFO:
+			body += b"PASS" + si.sign(self.name)
+		if kind == CREATE:
+			body[4] = self.allowed
+			struct.pack_into("<i", body, 40, self.best_of)
+		return bytes(body)
+
+	def from_server(self, kind, body):
+		if kind == CREATED:
+			self.room = struct.unpack_from("<I", body)[0]
+		if kind == mt.S["ENTER"]:
+			self.names.append(body[:40].decode("utf-16-le").split("\0")[0])
+		return bytes(body)
+
+	def kick(self):
+		self.server.sendall(struct.pack("<HBB", 2, KICK, 1))
+
+	def games(self):
+		return self.out.read_text().count("product_join: game ")
+
+	def leave(self):
+		self.process.kill()
+		self.process.wait()
+
+
+def main():
+	p = argparse.ArgumentParser()
+	p.add_argument("build", type=Path)
+	p.add_argument("decklight", type=Path)
+	p.add_argument("cards", type=Path)
+	p.add_argument("--seconds", type=int, default=100, help="longest time for the duels")
+	a = p.parse_args()
+	work = Path(tempfile.mkdtemp(prefix="bots_test."))
+	threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", st.DISCORD), st.Discord).serve_forever, daemon=True).start()
+	processes, hosts = [start_server(a.build, work, a.cards.resolve())], []
+	bots_log = work / "bots.log"
+	try:
+		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--conf-skip 0")  # No pauses to think.
+		processes.append(subprocess.Popen([sys.executable, ROOT / "bots/play.py"], env=env, stdout=open(bots_log, "w"), stderr=subprocess.STDOUT))
+		env = dict(os.environ, PORT=str(st.PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
+		           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{st.DISCORD}", GAME_PORT=str(mt.ROOMS), CARDS_REPO="",
+		           MULTIROLE_URL=f"http://127.0.0.1:{mt.API}", MATCH_API_KEY_FILE=str(work / "key"), BOTS_URL=f"http://127.0.0.1:{BOTS}")
+		processes.append(subprocess.Popen(["node", "src/main.ts"], cwd=st.SERVICE, env=env, stdout=open(work / "service.log", "w"), stderr=subprocess.STDOUT))
+		st.until(lambda: "Multirole answers" in (work / "service.log").read_text())
+		ana, bia, caio = (st.sign_in(x) for x in st.Discord.USERS)
+		add = lambda key, host, bot: st.http("POST", "/v1/bots", dict(room=host.room, bot=bot), key)[:2]
+		done = (200, "{}")
+
+		h1 = Host("ana", "blue-eyes", a.decklight, work)
+		h2 = Host("bia", "sky-striker", a.decklight, work, best_of=3, allowed=7)
+		h3 = Host("caio", "blackwing", a.decklight, work)
+		hosts += [h1, h2, h3]
+		fits = lambda key, h: {b["id"]: b["fits"] for b in st.api("GET", f"/v1/bots?room={h.room}", key=key)["bots"]}
+		assert not fits(ana, h1)["wiccanthrope"] and sum(fits(ana, h1).values()) == len(fits(ana, h1)) - 1 and all(fits(bia, h2).values())
+		print("ok     custom cards only where the room allows them")
+
+		assert add(ana, h1, "wiccanthrope")[0] == 409 and add(ana, h2, "maliss")[0] == 403
+		assert add(ana, h1, "maliss") == add(bia, h2, "wiccanthrope") == done
+		assert add(caio, h3, "branded") == (503, '{"error":"bots_full"}')
+		st.until(lambda: h1.names[1:] and h2.names[1:], 60)
+		assert h1.names == ["ana", "Bot Maliss"] and h2.names == ["bia", "Bot Wiccanthrope"], (h1.names, h2.names)
+		print("ok     two bots enter, and a third has to wait")
+
+		start = time.time()
+		st.until(lambda: h1.games() >= 2, a.seconds)
+		print(f"ok     two single duels, the second as a rematch, in {time.time() - start:.0f} s")
+		h1.leave()
+		assert st.until(lambda: add(caio, h3, "branded") == done, 30)
+		print("ok     when the player leaves, so does the bot, and there is a place for another one")
+		st.until(lambda: h2.process.poll() is not None, max(5, a.seconds - (time.time() - start)))
+		assert 2 <= h2.games() <= 3, h2.out.read_text()[-2000:]
+		print(f"ok     a match of {h2.games()} duels with the bot for custom cards")
+		st.until(lambda: h3.games() >= 1, a.seconds)
+		text = bots_log.read_text()
+		assert "ALERT" not in text and "failed" not in text, text
+		for h in hosts:
+			assert "ALERT" not in h.out.read_text(), h.out
+		print("ok     no refused moves")
+	finally:
+		for h in hosts:
+			h.leave()
+		for x in reversed(processes):
+			x.terminate()
+			x.wait()
+		print("logs in", work)
+
+
+if __name__ == "__main__":
+	main()

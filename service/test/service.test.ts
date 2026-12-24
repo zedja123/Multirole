@@ -44,12 +44,23 @@ const discord = createServer(async (req, res) => {
 const rooms = new Map<string, any>();
 let results: any[] = [];
 let refuse = false;
+const invitations: { name: string; ticket: string }[] = [];
 const multirole = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
   const answer = (status: number, value: unknown) => res.writeHead(status).end(JSON.stringify(value));
   if (req.headers.authorization !== "Bearer key") return answer(401, { error: "key" });
   if (refuse) return answer(503, { error: "stopped" });
+  const room = /^\/v1\/rooms\/(\d+)\/(\w+)$/.exec(req.url!);
+  if (room) {
+    const { host, decks, spares, ...invitation } = JSON.parse(body);
+    if (host !== "ana" || room[1] === "404") return answer(404, { error: "not_host" });
+    if (room[1] === "409") return answer(409, { error: "no_bots_here" });
+    if (room[2] === "decks") return answer(200, { decks: decks.map((d: any) => (d.main.length < 40 ? null : { main: [...d.main.slice(1), ...spares], side: d.side })) });
+    if (room[1] === "2") return answer(409, { error: "room_full" });
+    invitations.push(invitation);
+    return answer(200, {});
+  }
   if (req.method === "POST") {
     const m = JSON.parse(body);
     rooms.set(m.id, m);
@@ -66,6 +77,18 @@ function end(id: string, value: object) {
   results.push({ id, end: "duels", counts: true, winner: 0, absent: [false, false], duels: [], decks: [], time: 0, ...value });
 }
 
+// The bots.
+const games: any[] = [];
+let full = false;
+const bots = createServer(async (req, res) => {
+  let body = "";
+  for await (const part of req) body += part;
+  if (req.url === "/bots") return res.end(JSON.stringify({ bots: [["sky-striker", 40], ["small", 39]].map(([id, n]) => ({ id, name: `The ${id}`, main: Array(n).fill(1), side: [2] })), spares: [3] }));
+  if (full) return res.writeHead(503).end("{}");
+  games.push(JSON.parse(body));
+  res.end("{}");
+});
+
 let service: Service;
 let url: string;
 let env: NodeJS.ProcessEnv;
@@ -81,6 +104,7 @@ before(async () => {
     DISCORD_CLIENT_SECRET: "shh",
     DISCORD_URL: await listen(discord),
     MULTIROLE_URL: await listen(multirole),
+    BOTS_URL: await listen(bots),
     MIN_VERSION: "1.0.15",
     CARDS_REPO: "",
   };
@@ -95,6 +119,7 @@ after(async () => {
   await service.stop();
   discord.close();
   multirole.close();
+  bots.close();
   rmSync(folder, { recursive: true });
 });
 
@@ -384,4 +409,39 @@ test("signing out and deleting the account", async () => {
   assert.equal(await service.backend.profile("11"), null);
   assert.equal((await api("GET", "/v1/history", bia)).body.matches[0].opponent, "Deleted player");
   assert.equal((await tcg(await signIn("11", "ana"))).rating, 1500);
+});
+
+test("who hosts a room brings a bot", async () => {
+  const key = await signIn("11", "ana");
+  const other = await signIn("22", "bia_3");
+  const list = (room: unknown, k = key) => api("GET", `/v1/bots?room=${room}`, k);
+  const add = (room: unknown, bot: unknown = "sky-striker", k = key) => api("POST", "/v1/bots", k, { room, bot });
+  const refused = (r: { status: number; body: any }) => [r.status, r.body.error];
+
+  assert.deepEqual((await list(1)).body, { bots: [{ id: "sky-striker", name: "The sky-striker", fits: true }, { id: "small", name: "The small", fits: false }] });
+  assert.deepEqual((await add(1)).body, {});
+  const [invitation] = invitations;
+  assert.match(invitation!.ticket, /^[\w-]{16,19}$/);
+  assert.equal(invitation!.name, "Bot The sky-striker");
+  assert.equal(games.length, 1);
+  assert.deepEqual({ ...games[0], owner: "" }, { bot: "sky-striker", name: invitation!.name, room: 1, ticket: invitation!.ticket, owner: "", main: [...Array(39).fill(1), 3], side: [2] });
+
+  assert.deepEqual(refused(await api("POST", "/v1/bots", undefined, { room: 1, bot: "x" })), [401, "signed_out"]);
+  assert.deepEqual(refused(await add(1, "sky-striker", other)), [403, "not_host"]);
+  assert.deepEqual(refused(await list(1, other)), [403, "not_host"]);
+  assert.deepEqual(refused(await list(409)), [409, "no_bots_here"]);
+  for (const room of ["x", "-1", "1.5", ""]) assert.deepEqual(refused(await list(room)), [400, "bad_request"]);
+  assert.deepEqual(refused(await add("1/../../matches")), [400, "bad_request"]);
+  assert.deepEqual(refused(await add(1, "nobody")), [400, "no_such_bot"]);
+  assert.deepEqual(refused(await add(1, "small")), [409, "deck_refused"]);
+  assert.deepEqual(refused(await add(2)), [409, "room_full"]);
+  full = true;
+  assert.deepEqual(refused(await add(1)), [503, "bots_full"]);
+  full = false;
+  refuse = true;
+  assert.deepEqual(refused(await add(1)), [503, "server_down"]);
+  refuse = false;
+  for (let i = 0; i < 10; i++) await add(1, "nobody");
+  assert.deepEqual(refused(await add(1)), [429, "too_many_requests"]);
+  assert.equal(games.length, 1);
 });

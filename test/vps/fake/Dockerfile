@@ -10,3 +10,7 @@ WORKDIR /service
 COPY service.mjs ./
 COPY backup.ts ./src/
 CMD ["node", "service.mjs"]
+
+FROM node:24-alpine AS bots
+WORKDIR /bots
+CMD ["sh", "-c", "echo $(cat /cards/card), $MAX_BOTS bots; exec sleep 1000"]

@@ -1,0 +1,40 @@
+# Bots for online rooms
+
+The player who hosts a room on the server can bring a bot to it ("Add bot" in MASQPro). The bots are played by
+[decklight](https://github.com/chronchi/decklight), which learned to duel by itself. How a bot gets into a room:
+[docs/bots.md](../docs/bots.md).
+
+- `play.py`: takes the requests of the accounts service, and starts one program for each bot. It needs no package.
+- `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
+  that the ban list of a room takes out of a deck, so the decks do not have to follow every list.
+- `decklight.patch`: our changes to decklight. It ignores the messages of MASQPro for the animations of summons, accepts another duel
+  after a single one, chooses rock, paper or scissors by chance, and goes on without the search if that fails.
+- `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
+  (`join_cards.py` adds them to the official ones). To replace it, use the same file names: `policy.onnx`, `card_proj.onnx`,
+  `unknown.npy`, `cards.npz`. Custom cards made after it still work, but the bots do not understand their text.
+
+## Settings
+
+| Name | What it is |
+|---|---|
+| `GAME_SERVER` | Address of the rooms. Default: `server:7911` |
+| `CARDS` | The folder `sync` of that server, only read. Default: `/cards`. The bot must have the same cards and scripts |
+| `MAX_BOTS` | Most bots at once. Default: 4 |
+| `BOT_OPTIONS` | Options of the program. Default: `--conf-skip 0 --think 0.2,0.6`: the policy plays without a search, and waits a little before each choice |
+| `PORT` | Default: 8090. **It must not be reachable from the internet** |
+
+A bot needs about 200 MB during the duel, 540 MB for the 4 seconds in which it loads (one at a time), and 4 to 10 seconds of one processor for
+a duel. The search would make it stronger, but it takes a whole processor for each bot and 5 to 14 seconds for a move,
+and it often fails with the core and the cards of MASQPro. To try it: `BOT_OPTIONS="--clock-cap 900"`.
+
+An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything
+to do, and after 3 hours.
+
+## Licenses
+
+decklight is under the AGPL-3.0, and its trained policies under CC BY 4.0. The image has its license and notices in `/decklight`.
+The source is the commit in the `Dockerfile` with `decklight.patch`.
+
+## Tests
+
+`test/matches/bot_test.py`: the way into the room. `test/bots/bots_test.py`: whole duels with all the parts.

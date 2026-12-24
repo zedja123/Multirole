@@ -14,7 +14,7 @@ python3 fake/discord.py 8199 &
 discord=$!
 cleanup() {
 	kill "$discord"
-	docker rm -f masqpro-web masqpro-test masqpro-test-service &>/dev/null || true
+	docker rm -f masqpro-web masqpro-test masqpro-test-service masqpro-test-bots &>/dev/null || true
 	docker network rm masqpro-test &>/dev/null || true
 	rm -rf "$MASQPRO_ROOT"
 }
@@ -38,13 +38,14 @@ check() {
 }
 
 for tag in v1 v2; do
-	for part in server service; do
+	for part in server service bots; do
 		docker build -q --target "$part" -t "fake/masqpro-$part:$tag" fake >/dev/null
 	done
 done
 docker build -q --target server -t fake/masqpro-server:alone fake >/dev/null
 
 check "server without secrets" "The test server is running." m update test fake/masqpro-server:v1
+check "no bots without the service" "need the accounts service" m bots test 2
 check "no service without secrets" "No such" docker container inspect masqpro-test-service
 
 check "nothing saved yet" "no saved value" secrets test "" ""
@@ -73,6 +74,15 @@ check "the service has no open port" "[]" bash -c \
 	'docker inspect -f "{{json .HostConfig.PortBindings}}" masqpro-test-service | sed "s/{}/[]/; s/null/[]/"'
 check "logs of the service" "" m logs test service
 
+check "no bots at first" "clean" bash -c 'docker inspect masqpro-test-service | grep BOTS_URL || echo clean'
+check "how many bots" "from 1 to 9" m bots test many
+echo sky >"$dir/sync/card"
+check "bots" "are running, 3 at once" m bots test 3
+sleep 1
+check "they have the cards of the server" "sky, 3 bots" m logs test bots
+check "the service knows them" "BOTS_URL=http://bots:8090" docker inspect -f '{{.Config.Env}}' masqpro-test-service
+check "status of the bots" "bots: memory" m status
+
 check "backup" "Saved" m backup
 check "only the owner reads the copies" "700 600" bash -c \
 	'echo $(stat -c %a "$MASQPRO_ROOT/backups" "$MASQPRO_ROOT"/backups/*.tar.gz)'
@@ -82,10 +92,14 @@ check "the copy has no secret or key" "clean" bash -c "grep -E 'service.env|\\.k
 
 check "update changes both" "accounts service of the test server is running" m update test fake/masqpro-server:v2
 check "the service has the new version" "masqpro-service:v2" docker inspect -f '{{.Config.Image}}' masqpro-test-service
+check "the bots too" "masqpro-bots:v2" docker inspect -f '{{.Config.Image}}' masqpro-test-bots
 check "a version without a service changes nothing" "masqpro-service:v2" bash -c \
 	'bash ../../util/vps/masqpro update test fake/masqpro-server:alone &>/dev/null; docker ps --format "{{.Image}}"'
 check "back changes both" "accounts service of the test server is running" m back test
 check "the service has the old version" "masqpro-service:v1" docker inspect -f '{{.Config.Image}}' masqpro-test-service
+
+check "bots off" "has no bots" m bots test off
+check "the service forgets them" "clean" bash -c 'docker inspect masqpro-test-service masqpro-test-bots 2>/dev/null | grep -i bots || echo clean'
 
 m stop test >/dev/null
 echo fake/masqpro-server:alone >"$dir/image"

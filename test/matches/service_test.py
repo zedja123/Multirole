@@ -28,6 +28,8 @@ SERVICE = Path(__file__).parents[2] / "service"
 
 
 class Discord(BaseHTTPRequestHandler):
+	USERS = {"11": "ana", "22": "bia", "33": "caio"}
+
 	def answer(self, value):
 		self.send_response(200)
 		self.end_headers()
@@ -44,7 +46,7 @@ class Discord(BaseHTTPRequestHandler):
 			self.wfile.write(b"\x89PNG\r\n\x1a\n")
 			return
 		user = self.headers["authorization"][7:]
-		self.answer({"id": user, "username": {"11": "ana", "22": "bia"}[user], "avatar": None})
+		self.answer({"id": user, "username": self.USERS[user], "avatar": None})
 
 	def log_message(self, *_):
 		pass
