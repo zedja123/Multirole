@@ -111,6 +111,7 @@ else
 	check "web address" "https://localhost works" m web test localhost
 	m restart test >/dev/null
 	check "the service gets its address" "PUBLIC_URL=https://localhost" docker inspect -f '{{.Config.Env}}' masqpro-test-service
+	check "the service gets the port of the players" "GAME_PORT=7921" docker inspect -f '{{.Config.Env}}' masqpro-test-service
 	check "the service answers there" "ok" curl -s --cacert "$MASQPRO_CURL_CA" https://localhost/v1/me
 	echo picture >"$MASQPRO_ROOT/cards/images/1.jpg"
 	echo list >"$MASQPRO_ROOT/cards/images/done.json"
