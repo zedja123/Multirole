@@ -23,14 +23,17 @@ import {
 } from "discord.js";
 import { BackendError, type BotBackend, type ChallengeResult } from "../bot-backend.ts";
 import { rankings } from "../rankings.ts";
+import type { Rulings } from "../rulings.ts";
 import { CALL_CLOSE_MS, addToCall, closeCall, createCall, leftoverCalls } from "./call.ts";
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
 import { commands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
+import { ruling, rulingComponent, suggestCards } from "./ruling.ts";
 
 export interface BotConfig {
 	token: string;
 	applicationId: string;
+	rulings: Rulings;
 	/** Only the tests change these. */
 	clientOptions?: Partial<ClientOptions>;
 	challengeMs?: number;
@@ -341,6 +344,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		duel,
 		rank,
 		ladder,
+		ruling: (interaction) => ruling(config.rulings, interaction),
 		masqpro: links,
 	};
 
@@ -353,6 +357,9 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		});
 		created.on(Events.InteractionCreate, (interaction) => {
 			if (interaction.isChatInputCommand()) handlers[interaction.commandName]?.(interaction).catch(logError);
+			else if (interaction.isAutocomplete()) suggestCards(config.rulings, interaction).catch(logError);
+			else if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith("ruling-"))
+				rulingComponent(config.rulings, interaction).catch(logError);
 			else if (interaction.isButton()) challengeButton(interaction).catch(logError);
 			else if (interaction.isUserSelectMenu()) addToCall(interaction).catch(logError);
 		});

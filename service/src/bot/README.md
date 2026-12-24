@@ -8,6 +8,7 @@ port. It never rejects: without Discord, or with a wrong token, the rest of the 
 | `/duel player [format] [best_of]` | Challenges a player. Only that player can accept, for 10 minutes; Decline by the challenger withdraws it. |
 | `/rank [player]` | Rating, record and place on the ladder |
 | `/ladder` | The top 10 |
+| `/ruling card [with]` | Official Q&As about a card, or about two cards together. Only who asked can use its menu and buttons. |
 | `/masqpro` | Links to download, sign in, and add the bot to a server or to one's own account |
 
 Links that add the bot:
@@ -28,6 +29,13 @@ bot and the admins see it. It is deleted 2 minutes after the match, also when no
 - A link that asks for all of these, also for a server that already has the bot:
   <https://discord.com/oauth2/authorize?client_id=1523725249252687953&scope=bot+applications.commands&permissions=305204752&integration_type=0>
 - After a restart the bot deletes the calls that were left, because it no longer hears how their duels end.
+
+## Rulings
+
+`src/rulings.ts` reads <https://db.ygoresources.com>, which copies Konami's Japanese Q&A with English translations. It
+follows the [rules of the site](https://db.ygoresources.com/about/api): one request at a time, only for what a player
+asks, kept in `rulings.db` beside the database of the service, and once a day a question about what changed. That file
+is not in the backups and can be deleted. The bot shows only what is there, and never makes up a ruling.
 
 Facts that are easy to miss:
 
