@@ -38,7 +38,11 @@ for (const box of document.querySelectorAll(".combo")) {
     });
     lines.forEach((line, i) => {
       line.classList.toggle("now", i === step);
-      if (i === step) line.setAttribute("aria-current", "step");
+      if (i === step) {
+        line.setAttribute("aria-current", "step");
+        const list = line.parentElement;
+        list.scrollTo({ top: line.offsetTop - (list.clientHeight - line.offsetHeight) / 2, behavior: still ? "auto" : "smooth" });
+      }
       else line.removeAttribute("aria-current");
     });
     if (acts) show(acts);

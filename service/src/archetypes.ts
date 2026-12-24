@@ -49,11 +49,13 @@ const artists: Record<string, [name: string, link?: string][]> = {
     ["ミド", "https://www.pixiv.net/users/2626749"],
     ["ashmish", "https://www.pixiv.net/users/5114720"],
   ],
+  lavoisier: [["Bushiroad (Cardfight!! Vanguard)"]],
   milacresy: [["Cygames (Shadowverse, Rage of Bahamut)"], ["irua", "https://www.pixiv.net/users/484261"], ["nejita", "https://twitter.com/nejimakick"]],
 };
+const from: Record<string, string> = { ashens: " The characters are from Dark Souls by FromSoftware.", "build-rider": " The characters are from Kamen Rider Build by Ishimori Productions and Toei." };
 const credit = (id: string) =>
   artists[id]
-    ? `\n  <p class="credit">Card art ${id === "prismiant" || id === "wiccanthrope" ? "made with" : "includes work by"} ${artists[id].map(([name, link]) => (link ? `<a href="${link}" rel="noopener">${e(name)}</a>` : e(name))).join(", ")}.</p>`
+    ? `\n  <p class="credit">Card art ${id === "prismiant" || id === "wiccanthrope" ? "made with" : "includes work by"} ${artists[id].map(([name, link]) => (link ? `<a href="${link}" rel="noopener">${e(name)}</a>` : e(name))).join(", ")}.${from[id] ?? ""}</p>`
     : "";
 
 const small = (code: number, alt: string) => `<img src="${asset(`${code}-small.webp`)}" width="260" height="379" alt="${e(alt)}" loading="lazy">`;
@@ -103,7 +105,8 @@ export const archetypeStyle = () => `
 button:hover .fan img:nth-child(1) { transform: rotate(-22deg) translateX(-6%); } button:hover .fan img:nth-child(2) { transform: translateY(-13%); } button:hover .fan img:nth-child(3) { transform: rotate(22deg) translateX(6%); }
 
 .credit { grid-column: 1 / -1; margin: 0; font-size: .9rem; } .credit a { color: inherit; }
-${archetypes.length < 3 ? "@media (min-width: 60.01rem) { .fan { height: 17rem; } }\n" : ""}.others { grid-column: 1 / -1; max-width: 34em; }
+${archetypes.length < 3 ? "@media (min-width: 60.01rem) { .fan { height: 17rem; } }\n" : ""}@media (min-width: 60.01rem) { .live .tell ol { position: relative; max-height: max(11rem, calc(100vh - 26rem)); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #fff8 transparent; } }
+.others { grid-column: 1 / -1; max-width: 34em; }
 html:has(.combo:popover-open) { overflow: hidden; }
 .combo { --x: 32%; --y: 46%; --ray: #ffffff12; box-sizing: border-box; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; padding: 1.75rem max(1.25rem, calc((100vw - 82rem) / 2)) 3rem; color: #fff; overflow: hidden auto; overscroll-behavior: contain;
   background: radial-gradient(circle at var(--x) var(--y), var(--glow) 0, var(--deep) 46%, #0d0718) fixed; }
