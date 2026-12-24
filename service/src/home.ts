@@ -1,3 +1,4 @@
+import { archetypeButtons, archetypePreviews, archetypeStyle } from "./archetypes.ts";
 import type { LadderEntry } from "./bot-backend.ts";
 import { e } from "./html.ts";
 import { asset } from "./site.ts";
@@ -57,7 +58,7 @@ function table(seats: number): string {
 }
 
 /** The city around a block. The near houses have the colour of the next block and stand in front of the character. */
-const SCENE = '<div class="scene" aria-hidden="true"><i class="rays"></i><i class="far"></i></div><i class="near" aria-hidden="true"></i>';
+const SCENE = '<div class="scene" aria-hidden="true"><i class="rays"></i><i class="far"></i></div><i class="near" aria-hidden="true"></i><i class="fly" aria-hidden="true"></i><i class="fly" aria-hidden="true"></i>';
 
 const ladderTable = (players: LadderEntry[]) =>
   players.length
@@ -86,7 +87,7 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${asset("icon.png")}">
 <link rel="preload" href="${asset("dela-gothic-one.woff2")}" as="font" type="font/woff2" crossorigin>
-<style>${style()}</style></head>
+<style>${style()}${archetypeStyle()}</style></head>
 <body>
 <a class="skip" href="#domain">Skip to the formats</a>
 <header class="hero">
@@ -166,8 +167,9 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
     <h2>Custom cards you can really play</h2>
     <p>Each one is scripted, so the game applies its effects like those of an official card. New ones arrive by themselves. Use them with friends, or in the TCG + OCG + Custom ranking.</p>
     <p>Domain and Genesys use official cards only.</p>
+    <p><b>Choose an archetype to see its cards and a combo.</b></p>
   </div>
-  <ul class="names" aria-label="Custom archetypes"><li>Prismiant</li><li>Wiccanthrope</li><li>Ashens</li><li>Lavoisier</li><li>Build Rider</li><li>Milacresy</li></ul>
+  ${archetypeButtons()}
   ${picture("sp2", 1267, 1542, "S:P Little Knight in streetwear, riding a jet skateboard", "(max-width: 60rem) 95vw, 48vw")}
 </section>
 
@@ -211,6 +213,8 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
   <p><a href="https://github.com/zedja123/MASQPro">Source code</a><a href="/privacy">Your data</a></p>
   <p>MASQPro is an unofficial, free fan project, based on <a href="https://github.com/edo9300/edopro">EDOPro</a> by Project Ignis. It is not made, endorsed or supported by Konami or Shueisha. Yu-Gi-Oh!, its characters and its card art belong to their owners: © Studio Dice / Shueisha, TV Tokyo, Konami.</p>
 </footer>
+${archetypePreviews()}
+<script src="${asset("page.js")}" type="module"></script>
 </body></html>`;
 }
 
@@ -303,11 +307,10 @@ th, td { text-align: right; padding: .45rem 0 .45rem 1rem; border-bottom: 1px so
 th:first-child, td:first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere; }
 td b { display: inline-block; min-width: 1.6em; }
 .nobody { margin-top: .75rem; }
-.after { grid-column: 1 / -1; max-width: 46em; margin: 0; }
+.after { grid-column: 1; max-width: 34em; margin: 0; }
 
 .custom { --sky: radial-gradient(circle at var(--x) var(--y), #fff0c9 0, #ffc3a0 22%, var(--coral) 52%, #ff7f7c); --ray: #fff5; --town: linear-gradient(#ff7a86, #d9417a); --next: var(--suit); --shade: #7a0f3a99; --rim: #fff8; display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem 3rem; }
 .custom .art { grid-column: 2; grid-row: 1 / 3; width: calc(100% + 2rem); max-width: none; align-self: end; }
-.names { font: 400 clamp(1.8rem, 3.6vw, 3.1rem)/1.16 Dela, sans-serif; color: #6b1240; }
 
 .boss { --sky: repeating-radial-gradient(ellipse 60% 34% at 26% 62%, transparent 0 9%, #d8e63a18 9.4% 11%, transparent 11.4% 17%), radial-gradient(circle at var(--x) var(--y), #6f8f1c 0, #3a4a24 24%, #241540 52%, var(--suit)); --ray: #e6ee3c1f; --town: linear-gradient(#3b2766, #2a1650); --next: #ffa51c; --ink: #fff; --shade: #000; --rim: #c9f04a55; display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; }
 .boss .art { width: calc(100% + 3rem); max-width: none; margin-left: -3rem; align-self: end; }
@@ -338,13 +341,30 @@ footer p { max-width: 56em; }
 footer p:first-child { margin: 0; }
 footer p:first-child a { margin-right: 1.5rem; }
 
-/* Things nearer to the eye move more. */
+/* Cards in the air, nearer to the eye than the characters. */
+.fly { position: absolute; z-index: 5; pointer-events: none; width: clamp(3.2rem, 6.5vw, 6.5rem); aspect-ratio: 118 / 172; left: 53%; top: 18%; rotate: 24deg; filter: blur(1px) drop-shadow(0 1.2rem 1rem #0006);
+  background: url(${asset("back.svg")}) 0 0 / 100% 100%;
+  transform: perspective(30rem) rotateX(28deg) rotateY(-24deg) translate(calc(var(--mx, 0) * -2.4rem), calc(var(--my, 0) * -1.6rem)); --from: 26rem; --to: -26rem; }
+.fly + .fly { left: auto; right: 1.5%; top: 58%; rotate: -31deg; width: clamp(4.5rem, 9.5vw, 9.5rem); filter: blur(3px) drop-shadow(0 2rem 1.4rem #0006); --from: 44rem; --to: -44rem; }
+.genesys .fly, .boss .fly { left: 40%; } .genesys .fly + .fly, .boss .fly + .fly { left: 1.5%; right: auto; }
+.download .fly { left: 62%; }
+.hero .fly { left: 47%; top: 52%; } .hero .fly + .fly { left: -1.5%; right: auto; top: 64%; }
+
+/* Things nearer to the eye move more, with the scroll and with the pointer or the tilt of a phone. */
+.scene { transform: translate(calc(var(--mx, 0) * .9rem), calc(var(--my, 0) * .5rem)) scale(1.03); }
+.art { transform: translate(calc(var(--mx, 0) * -1rem), calc(var(--my, 0) * -.7rem)); }
+.near { transform: translateX(calc(var(--mx, 0) * -1.6rem)) scaleX(1.05); }
+.far { --from: 0rem; --to: 11rem; }
+section .art { --from: 13rem; --to: 0rem; }
+.genesys .art, .ranked .art { --from: 9rem; --to: -9rem; }
 @media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
-  .far, section .art { animation: pass linear both; animation-timeline: view(); }
-  .far { --from: -2.5rem; --to: 2.5rem; }
-  section .art { --from: 6rem; --to: 0rem; }
-  .genesys .art, .ranked .art { --from: 4rem; --to: -4rem; }
+  .far, .fly, section .art { animation: pass linear both; animation-timeline: view(); }
+  .rays { animation: turn linear both; animation-timeline: view(); transform-origin: var(--x) var(--y); }
+  .hero .far, .hero .fly, .hero .rays, .hero h1, .hero .lead { animation: pass linear both; animation-timeline: scroll(); animation-range: 0 100svh; }
+  .hero .far { --from: 0rem; --to: 9rem; } .hero h1 { --from: 0rem; --to: 12rem; } .hero .lead { --from: 0rem; --to: 5rem; } .hero .rays { --from: 0rem; --to: 14rem; }
+  .hero .fly { --from: 0rem; --to: -16rem; } .hero .fly + .fly { --to: -34rem; }
   @keyframes pass { from { translate: 0 var(--from); } to { translate: 0 var(--to); } }
+  @keyframes turn { from { rotate: -9deg; } to { rotate: 9deg; } }
 } }
 
 @media (max-width: 60rem) {
@@ -364,6 +384,9 @@ footer p:first-child a { margin-right: 1.5rem; }
   .boss { display: flex; flex-direction: column; gap: 0; }
   .boss .art { order: 1; }
   .ladders, .after, .names { margin-top: 2rem; }
+  section .art { --from: 6rem; } .genesys .art, .ranked .art { --from: 2.5rem; --to: -2.5rem; }
+  .fly { display: none; } .fly + .fly { display: block; top: auto; bottom: 6rem; --from: 9rem; --to: -9rem; } .genesys .fly + .fly { bottom: auto; top: 20rem; } .ranked .fly + .fly { bottom: auto; top: 34rem; }
+  .hero .fly { display: block; left: 80%; top: 21rem; } .hero .fly + .fly { left: 2%; top: auto; bottom: 1rem; }
   .download .art { width: 74%; max-width: 21rem; }
 }
 @media (max-width: 40rem) {

@@ -415,10 +415,16 @@ test("home page", async () => {
   for (const file of files) {
     const r = await web(file);
     assert.equal(r.status, 200, file);
-    assert.match(r.headers.get("content-type")!, /^(image|font)\//);
+    assert.match(r.headers.get("content-type")!, /^(image|font|text\/javascript)/);
     assert.ok((await r.arrayBuffer()).byteLength > 0, file);
   }
-  for (const path of ["/site/", "/site/nothing.webp", "/site/..%2fpackage.json", "/site/FONTS-LICENSE.txt"]) assert.equal((await web(path)).status, 404, path);
+  const response = await fetch(url);
+  assert.match(response.headers.get("content-security-policy")!, /script-src 'self';/);
+  const buttons = [...windows.matchAll(/<button popovertarget="([\w-]+)"/g)].map((m) => m[1]);
+  assert.ok(buttons.length > 0);
+  for (const id of buttons) assert.ok(windows.includes(`<div popover id="${id}"`), id);
+  assert.match(await page("x"), /data-combo="[^"<]+"/);
+  for (const path of ["/site/archetypes.json", "/site/", "/site/nothing.webp", "/site/..%2fpackage.json", "/site/FONTS-LICENSE.txt"]) assert.equal((await web(path)).status, 404, path);
 });
 
 test("signing out and deleting the account", async () => {

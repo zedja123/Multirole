@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 
-const TYPES: Record<string, string> = { ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const TYPES: Record<string, string> = { ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".js": "text/javascript; charset=utf-8" };
 
 interface File {
   type: string;
@@ -10,7 +10,7 @@ interface File {
   version: string;
 }
 
-/** The pictures and fonts of the home page, in memory: only these names can be asked for. */
+/** The pictures, fonts and script of the home page, in memory: only these names can be asked for. */
 const files = new Map<string, File>();
 const folder = new URL("../site/", import.meta.url);
 for (const name of readdirSync(folder)) {
