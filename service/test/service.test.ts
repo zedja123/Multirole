@@ -162,6 +162,41 @@ test("whoever sends a sign-in link gets nothing", async () => {
   assert.equal((await api("POST", "/v1/signin/finish", undefined, { id: attempt.id, secret: attempt.secret, code: "" })).status, 403);
 });
 
+test("the browser hands the code to MASQPro on the same computer", async () => {
+  const { body: attempt } = await api("POST", "/v1/signin", undefined, { port: 45678 });
+  assert.equal(attempt.automatic, true);
+  const r = await web(`/signin/callback?code=11&state=${await openDiscord(attempt.url)}`);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+  const to = new URL(r.headers.get("location")!);
+  assert.equal(to.origin, "http://127.0.0.1:45678");
+  assert.equal(to.searchParams.get("id"), attempt.id);
+  assert.ok(!to.href.includes(attempt.secret));
+  const finish = (secret: string) => api("POST", "/v1/signin/finish", undefined, { id: attempt.id, secret, code: to.searchParams.get("code") });
+  assert.equal((await finish("other")).status, 403);
+  assert.equal((await finish(attempt.secret)).status, 200);
+  assert.equal((await web("/signin/done")).status, 200);
+});
+
+test("a phone gets a link that opens the app, and the code", async () => {
+  const { body: attempt } = await api("POST", "/v1/signin", undefined, { app: true });
+  const page = await (await web(`/signin/callback?code=11&state=${await openDiscord(attempt.url)}`)).text();
+  const link = new URL(/href="(masqpro:[^"]+)"/.exec(page)![1]!.replaceAll("&amp;", "&"));
+  assert.equal(link.searchParams.get("id"), attempt.id);
+  assert.equal(link.searchParams.get("code"), codeOf(page));
+  assert.ok(!page.includes(attempt.secret));
+});
+
+test("the browser is only ever sent to a port of a player's computer", async () => {
+  for (const sent of [undefined, {}, { port: 80 }, { port: 70000 }, { port: 4000.5 }, { port: "4000@example.com" }]) {
+    const { body: attempt } = await api("POST", "/v1/signin", undefined, sent, String(Math.random()));
+    assert.equal(attempt.automatic, false);
+    const r = await web(`/signin/callback?code=11&state=${await openDiscord(attempt.url)}`);
+    assert.equal(r.status, 200);
+    assert.ok(codeOf(await r.text()));
+  }
+});
+
 test("a code can be tried 5 times, and works once", async () => {
   const { body: attempt } = await api("POST", "/v1/signin");
   const code = codeOf(await (await web(`/signin/callback?code=11&state=${await openDiscord(attempt.url)}`)).text())!;

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { Account, Accounts } from "./accounts.ts";
+import type { Account, Accounts, WayBack } from "./accounts.ts";
 import type { Config } from "./config.ts";
 import type { Discord } from "./discord.ts";
 import type { Matches, QueueError } from "./matches.ts";
@@ -100,8 +100,16 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
       if (!r) return void expired();
       // The code does not wait for the photo.
       void discord.savePhoto(r.account, user);
+      const handover = new URLSearchParams({ id, code: r.code });
+      if (r.back === "app") return void html(200, pages.backToApp(`masqpro://signin?${handover}`, r.code));
+      if (r.back)
+        return void res
+          .writeHead(302, { location: `http://127.0.0.1:${r.back.port}/?${handover}`, "cache-control": "no-store", "referrer-policy": "no-referrer" })
+          .end();
       return void html(200, pages.code(r.code));
     }
+    // MASQPro sends the browser here once it has the code.
+    if (url.pathname === "/signin/done") return void html(200, pages.message("Go back to MASQPro", "It has the answer of Discord. You can close this page."));
     if (first === "signin" && second && third === undefined) {
       const state = accounts.newState(second);
       if (!state) return void expired();
@@ -128,8 +136,9 @@ export function createWeb({ config, accounts, matches, discord, cards }: Parts):
       case "POST /v1/signin": {
         if (!config.discord.id || !config.discord.secret) throw new HttpError(503, "not_set_up");
         signIns.check(address(req));
-        const { id, secret } = accounts.start();
-        return { id, secret, url: `${config.publicUrl}/signin/${id}` };
+        const back = wayBack(await readBody(req));
+        const { id, secret } = accounts.start(back);
+        return { id, secret, url: `${config.publicUrl}/signin/${id}`, automatic: back !== undefined };
       }
       case "POST /v1/signin/finish": {
         const body = await readJson(req);
@@ -256,6 +265,19 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
     if (e instanceof HttpError) throw e;
   }
   throw new HttpError(400, "bad_request");
+}
+
+/** Nothing, or something unknown, is a sign-in with the code. */
+function wayBack(sent: string): WayBack | undefined {
+  let body: { port?: unknown; app?: unknown } | null;
+  try {
+    body = JSON.parse(sent || "{}") as typeof body;
+  } catch {
+    throw new HttpError(400, "bad_request");
+  }
+  const port = body?.port;
+  if (typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535) return { port };
+  return body?.app === true ? "app" : undefined;
 }
 
 function text(body: Record<string, unknown>, name: string): string {

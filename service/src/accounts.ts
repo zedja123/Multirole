@@ -24,11 +24,15 @@ export interface RankedRecord {
 
 export const played = (r: RankedRecord) => r.wins + r.losses + r.draws;
 
+/** How the code gets from the browser to MASQPro without typing: to a port of the same computer, or with a link that opens the app. */
+export type WayBack = { port: number } | "app";
+
 interface Attempt {
   secret: string;
   state: string;
   expires: number;
   tries: number;
+  back?: WayBack;
   done?: boolean;
   code?: string;
   account?: number;
@@ -73,13 +77,14 @@ export class Accounts {
   // ---------------------------------------------------------------- signing in
   // MASQPro starts an attempt and opens its page. Whoever signs in there sees a short code, and only MASQPro, which has
   // the secret of the attempt, can change it for a session. A link sent by someone else gives them nothing.
+  // The browser can also hand over the code itself. It only goes to the device of whoever signed in, so that still holds.
 
-  start(): { id: string; secret: string } {
+  start(back?: WayBack): { id: string; secret: string } {
     for (const [id, a] of this.#attempts) if (a.expires < this.#now()) this.#attempts.delete(id);
     // The oldest gives way, so that nobody can stop others from signing in for long.
     if (this.#attempts.size >= MAX_ATTEMPTS) this.#attempts.delete(this.#attempts.keys().next().value!);
     const id = secret();
-    const attempt = { secret: secret(), state: secret(), expires: this.#now() + ATTEMPT_TIME, tries: 0 };
+    const attempt = { secret: secret(), state: secret(), expires: this.#now() + ATTEMPT_TIME, tries: 0, back };
     this.#attempts.set(id, attempt);
     return { id, secret: attempt.secret };
   }
@@ -102,12 +107,12 @@ export class Accounts {
   }
 
   /** Discord said who it is. Creates the account the first time, and returns the code. */
-  identify(id: string, user: DiscordUser): { code: string; account: Account } | null {
+  identify(id: string, user: DiscordUser): { code: string; back?: WayBack; account: Account } | null {
     const a = this.#attempt(id);
     if (!a || a.done) return null;
     a.done = true;
     const account = this.#update(user);
-    return { code: this.#giveCode(a, account.id), account };
+    return { code: this.#giveCode(a, account.id), back: a.back, account };
   }
 
   #giveCode(a: Attempt, account: number): string {

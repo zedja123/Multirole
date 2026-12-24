@@ -30,7 +30,7 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 
 | Request | What it does |
 |---|---|
-| `POST /v1/signin` | `{id, secret, url}`. The client opens `url` in the browser, where the player signs in and gets a code |
+| `POST /v1/signin` `{port}` or `{app: true}` or `{}` | `{id, secret, url, automatic}`. The client opens `url` in the browser, where the player signs in and gets a code. See below |
 | `POST /v1/signin/finish` `{id, secret, code}` | `{token, profile}`, or 403 `wrong_code`: 5 tries, 10 minutes |
 | `POST /v1/signout`, `GET /v1/me`, `DELETE /v1/me` | The session and the account |
 | `POST /v1/queue` `{version, cards, rankings}` | Looks for a match in one or more rankings (their ids). The first match ends the search in all of them. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
@@ -38,6 +38,17 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `GET /v1/status` | `{queue, match, playing, wait, banned, profile, rules}`. `rules` has the ban list and the allowed cards of each ranking, to check the decks before the search. Must be asked at least every 30 s to stay in the queue |
 | `GET /v1/photos/<key>` | The photo of a player (PNG), without signing in. `profile.photo` is the key, or empty |
 | `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
+
+Three ways for the code to get from the browser to the client, chosen in `POST /v1/signin`:
+
+- `{port}`, on computers: the browser is sent to `http://127.0.0.1:<port>/?id=<id>&code=<code>`, where the client listens.
+  It checks the id, sends the browser on to `<PUBLIC_URL>/signin/done`, and finishes the sign-in.
+- `{app: true}`, on phones, which pause an app behind the browser: the page has a link `masqpro://signin?id=<id>&code=<code>`
+  that opens the app, and the code to type.
+- `{}`: the page shows the code, and the player types it.
+
+The code only goes to the device where someone signed in with Discord, and is worth nothing without `secret`. So a sign-in
+link sent by someone else gives them no account.
 
 `status.pass` is `{text, seconds, host, port}`: it tells that game server, and no other, who the player is
 ([format](../docs/matches.md#players-who-are-signed-in)).
