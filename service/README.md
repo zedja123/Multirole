@@ -26,10 +26,16 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 - `node src/ban.ts <name> <days>` keeps a player out of ranked matches.
 
 ## Home page
-`src/home.ts` is the page at `/`, with its styles; `src/site.ts` serves the pictures and fonts in `site/` at `/site/<name>`. No scripts.
+`src/home.ts` is the page at `/`, with its styles; `src/site.ts` serves the pictures, fonts and script in `site/` at `/site/<name>`.
+`site/page.js` plays the combos and moves the layers; the page also works without it.
 The big button offers the file for the system of the visitor. The downloads are the list `DOWNLOADS`, beside the file of
 `DOWNLOAD_URL`: a `file` of `null` shows "Coming", and a name shows the link.
 The page names points of the Genesys list of a month: change the month with them.
+
+The custom archetypes are in `src/archetypes.ts`. Their combos are recordings: `tools/combos.py` plays them in the duel engine and
+writes `site/archetypes.json`. The cards (`site/2700*.webp`) are drawn by [ygocarder](https://github.com/lauqerm/ygocarder) with the
+descriptions of `tools/domain_images/cards.py` of MASQPro. A new archetype needs both; without its
+cards it is only named. Its artists are in `src/archetypes.ts`.
 
 The characters are official card art of Konami without its background: I:P Masquerena (`ip1` to `ip3`), S:P Little Knight
 (`sp1`, `sp2`), W:P Fancy Ball (`wp`) and EM:P Meowmine (`em`). They are not under the licence of this repository.

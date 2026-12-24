@@ -101,7 +101,7 @@ export function createWeb({ config, accounts, matches, bots, discord, cards }: P
       const ladders = config.rankings.map(({ id, name }) => ({ id, name, players: ladder(accounts, id, 10) }));
       const { publicUrl, downloadUrl } = config;
       return void html(200, home({ publicUrl, downloadUrl, appId: config.discord.id, ladders, userAgent: req.headers["user-agent"] ?? "" }), {
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
       });
     }
     if (url.pathname === "/privacy") return void html(200, pages.privacy());
