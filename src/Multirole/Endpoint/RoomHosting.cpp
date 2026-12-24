@@ -215,7 +215,8 @@ private:
 				{{}}, // NOTE: seed, set by lobby.
 				roomHosting.svc.banlistProvider.GetBanlistByHash(p->hostInfo.banlistHash),
 				p->hostInfo,
-				nullptr
+				nullptr,
+				account ? account->name : std::string()
 			};
 			if(!FixRoomOptions(info.hostInfo, info.banlist.get(), roomHosting.svc))
 			{
@@ -281,6 +282,19 @@ private:
 					std::move(name),
 					std::move(account),
 					Room::Client::PosType{*seat, uint8_t(0U)})->Start();
+				return Status::STATUS_MOVED;
+			}
+			if(auto bot = room->TakeBotInvite(Utf16BufferToStr(p->pass)); bot)
+			{
+				std::make_shared<Room::Client>(
+					roomHosting.lobby,
+					std::move(room),
+					std::move(socket),
+					std::move(ip),
+					std::move(*bot),
+					std::nullopt,
+					Room::Client::POSITION_SPECTATOR,
+					true)->Start();
 				return Status::STATUS_MOVED;
 			}
 			if(roomHosting.passRequired && !account)

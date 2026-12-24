@@ -1,6 +1,7 @@
 #ifndef ENDPOINT_MATCHAPI_HPP
 #define ENDPOINT_MATCHAPI_HPP
 #include <string>
+#include <string_view>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -47,6 +48,10 @@ private:
 
 	// Creates the room of a match. Throws if the request is not valid.
 	boost::json::object CreateMatch(const boost::json::object& request);
+
+	// Bots in the rooms of players, see docs/bots.md. The path is what comes
+	// after /v1/rooms/.
+	boost::json::object HandleRoom(std::string_view path, const boost::json::object& request);
 };
 
 } // namespace Endpoint

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Plays with decklight in the rooms of players, when the accounts service asks for it. See README.md.
+
+  GET /bots    {"bots": [{"id", "name", "main", "side"}], "spares": [codes]}
+  POST /play   {"bot", "name", "room", "ticket", "owner", "main", "side"}   503 if too many bots play
+"""
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).parent
+DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
+CARDS = Path(os.environ.get("CARDS", "/cards"))  # The folder "sync" of the server.
+SERVER, SERVER_PORT = os.environ.get("GAME_SERVER", "server:7911").rsplit(":", 1)
+MAX_BOTS = int(os.environ.get("MAX_BOTS", 4))
+# Without the search: only the trained policy plays. See README.md.
+OPTIONS = os.environ.get("BOT_OPTIONS", "--conf-skip 0 --think 0.2,0.6").split()
+LOAD_SECONDS, GAME_SECONDS = 90, 3 * 3600
+MAX_BODY = 1 << 16
+
+
+def read_deck(path):
+	deck, part = {"main": [], "extra": [], "side": []}, "main"
+	for line in path.read_text().splitlines():
+		line = line.strip()
+		if line in ("#main", "#extra", "!side"):
+			part = line[1:]
+		elif line.isdigit():
+			deck[part].append(int(line))
+	return deck
+
+
+def load_bots():
+	data = json.loads((HERE / "bots.json").read_text())
+	return {b["id"]: b | read_deck(HERE / "decks" / f"{b['id']}.ydk") for b in data["bots"]}, data["spares"]
+
+
+BOTS, SPARES = load_bots()
+
+
+def log(*what):
+	print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
+
+
+class Game:
+	loading = threading.Lock()  # Memory and processor are needed most while the cards load: one at a time.
+
+	def __init__(self, bot, request):
+		self.bot, self.request, self.id = bot, request, secrets.token_hex(3)
+		self.process, self.stopped, self.lock = None, False, threading.Lock()
+
+	def stop(self):
+		with self.lock:
+			self.stopped = True
+			if self.process and self.process.poll() is None:
+				self.process.kill()
+
+	def command(self, folder):
+		r, extra = self.request, set(self.bot["extra"])
+		deck = folder / "deck.ydk"
+		parts = ("#main", [c for c in r["main"] if c not in extra]), ("#extra", [c for c in r["main"] if c in extra]), ("!side", r["side"])
+		deck.write_text("".join(f"{name}\n" + "".join(f"{c}\n" for c in codes) for name, codes in parts))
+		# decklight looks for the cards here too, even without the search.
+		(folder / "root/external").mkdir(parents=True)
+		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
+			(folder / "root" / name).symlink_to(target)
+		return [DECKLIGHT / "product_join", "--host", SERVER, "--port", SERVER_PORT, "--roomid", r["room"], "--password", r["ticket"],
+		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
+		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
+		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
+		        "--extra-dir", CARDS / "custom", "--stale-cards-ok", "--record-dir", folder, "--no-stream-record",
+		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS]
+
+	def play(self):
+		with tempfile.TemporaryDirectory(prefix="bot.") as folder:
+			with Game.loading:
+				with self.lock:
+					if self.stopped:
+						return
+					self.process = subprocess.Popen(
+						[str(x) for x in self.command(Path(folder))], cwd=folder, text=True, errors="replace",
+						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
+						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
+						                  "YGO_RS_CDB_DIR": str(CARDS / "databases"), "YGO_ROOT": f"{folder}/root"})
+				joined, end = threading.Event(), []
+				reader = threading.Thread(target=self.read, args=(joined, end), daemon=True)
+				reader.start()
+				if not joined.wait(LOAD_SECONDS):
+					log(self.id, "did not start in time")
+					self.stop()
+			try:
+				self.process.wait(GAME_SECONDS)
+			except subprocess.TimeoutExpired:
+				log(self.id, "played for too long")
+				self.stop()
+				self.process.wait()
+			reader.join(5)
+			log(self.id, "left, code", self.process.returncode, *end)
+
+	def read(self, joined, end):
+		for line in self.process.stdout:
+			if line.startswith("product_join: joining"):
+				joined.set()
+			elif any(x in line for x in ("cannot write imported record", "cannot import the replay", "server closed the connection")):
+				pass  # Its record of the duel is thrown away anyway, and players leave and remove bots.
+			elif "ALERT" in line or "panicked" in line:
+				log(self.id, line.strip()[:500])
+			elif line.startswith("product_join: client exit"):
+				end.append(line.strip().partition(" (")[2].rstrip(")"))
+		joined.set()
+
+
+class Games:
+	def __init__(self):
+		self.lock, self.of, self.open = threading.Lock(), {}, True
+
+	def start(self, bot, request):
+		"""False if there is no room for another one. An account has one bot: the new one ends the old one."""
+		game, owner = Game(bot, request), request["owner"]
+		with self.lock:
+			old = self.of.get(owner)
+			if not self.open or (old is None and len(self.of) >= MAX_BOTS):
+				return False
+			self.of[owner] = game
+		if old:
+			old.stop()
+		log(game.id, bot["id"], "goes to room", request["room"])
+		threading.Thread(target=self.run, args=(game, owner), daemon=True).start()
+		return True
+
+	def run(self, game, owner):
+		try:
+			game.play()
+		except Exception as e:
+			log(game.id, "failed:", repr(e))
+			game.stop()
+		with self.lock:
+			if self.of.get(owner) is game:
+				del self.of[owner]
+
+	def close(self):
+		with self.lock:
+			self.open, games = False, list(self.of.values())
+		for g in games:
+			g.stop()
+
+
+GAMES = Games()
+
+
+def check(r):
+	"""The bot of the request. The values become arguments of a program and lines of a file."""
+	codes = lambda x: isinstance(x, list) and len(x) <= 120 and all(type(c) is int and 0 < c < 1 << 32 for c in x)
+	assert type(r["room"]) is int and 0 < r["room"] < 1 << 32
+	assert re.fullmatch(r"[\w-]{16,19}", r["ticket"], re.A) and re.fullmatch(r"Bot [\w -]{1,15}", r["name"], re.A)
+	assert isinstance(r["owner"], str) and codes(r["main"]) and codes(r["side"])
+	return BOTS[r["bot"]]
+
+
+class Handler(BaseHTTPRequestHandler):
+	timeout = 10
+
+	def answer(self, status, value):
+		body = json.dumps(value).encode()
+		self.send_response(status)
+		self.send_header("content-type", "application/json")
+		self.send_header("content-length", str(len(body)))
+		self.end_headers()
+		self.wfile.write(body)
+
+	def do_GET(self):
+		if self.path != "/bots":
+			return self.answer(404, {"error": "not_found"})
+		self.answer(200, {"bots": [{"id": b["id"], "name": b["name"], "main": b["main"] + b["extra"], "side": b["side"]} for b in BOTS.values()],
+		                  "spares": SPARES})
+
+	def do_POST(self):
+		if self.path != "/play":
+			return self.answer(404, {"error": "not_found"})
+		try:
+			size = int(self.headers.get("content-length", 0))
+			assert 0 < size <= MAX_BODY
+			request = json.loads(self.rfile.read(size))
+			bot = check(request)
+		except (AssertionError, KeyError, TypeError, ValueError):
+			return self.answer(400, {"error": "bad_request"})
+		if GAMES.start(bot, request):
+			self.answer(200, {})
+		else:
+			self.answer(503, {"error": "bots_full"})
+
+	def log_message(self, *args):
+		pass
+
+
+def main():
+	port = int(os.environ.get("PORT", 8090))
+	server = ThreadingHTTPServer(("", port), Handler)
+
+	def end(*_):
+		GAMES.close()
+		sys.exit(0)
+	signal.signal(signal.SIGTERM, end)
+	signal.signal(signal.SIGINT, end)
+	log(f"{len(BOTS)} bots on port {port}, {MAX_BOTS} at once, for {SERVER}:{SERVER_PORT}")
+	server.serve_forever()
+
+
+if __name__ == "__main__":
+	main()

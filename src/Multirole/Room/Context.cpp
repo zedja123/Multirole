@@ -75,6 +75,50 @@ DuelistsMap Context::GetDuelistsNames() const noexcept
 	return ret;
 }
 
+std::optional<Context::FittedDeck> Context::FitDeck(FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept
+{
+	constexpr std::size_t MOST_REPLACED = 12U;
+	auto EraseLast = [](std::vector<uint32_t>& from, uint32_t code) -> std::optional<std::size_t>
+	{
+		const auto it = std::find(from.rbegin(), from.rend(), code);
+		if(it == from.rend())
+			return std::nullopt;
+		const auto position = static_cast<std::size_t>(from.rend() - it) - 1U;
+		from.erase(from.begin() + static_cast<std::ptrdiff_t>(position));
+		return position;
+	};
+	std::size_t replaced = 0U;
+	std::size_t own = deck.main.size(); // The spares come after these.
+	auto spare = spares.begin();
+	for(;;)
+	{
+		const auto loaded = LoadDeck(deck.main, deck.side, 0U);
+		uint32_t culprit = 0U;
+		if(CheckDeck(*loaded, &culprit) == nullptr)
+			return deck;
+		if(culprit == 0U)
+			return std::nullopt;
+		if(EraseLast(deck.side, culprit))
+			continue;
+		const auto& extra = loaded->Extra();
+		const bool inExtra = std::find(extra.begin(), extra.end(), culprit) != extra.end();
+		const auto position = EraseLast(deck.main, culprit);
+		if(!position)
+			return std::nullopt;
+		if(*position < own)
+		{
+			own--;
+			if(!inExtra)
+				replaced++;
+		}
+		if(inExtra)
+			continue;
+		if(replaced > MOST_REPLACED || spare == spares.end())
+			return std::nullopt;
+		deck.main.push_back(*spare++);
+	}
+}
+
 // private
 
 bool Context::IsTiebreaking() const noexcept
@@ -199,6 +243,11 @@ void Context::SendDuelistsInfo(Client& client) noexcept
 
 void Context::SetupAsSpectator(Client& client, bool sendJoin) noexcept
 {
+	if(client.IsBot()) // Someone else took the place, and bots do not watch.
+	{
+		client.Disconnect();
+		return;
+	}
 	spectators.insert(&client);
 	client.SetPosition(Client::POSITION_SPECTATOR);
 	if(sendJoin)
@@ -289,13 +338,19 @@ bool Context::IsDomain() const noexcept
 	return banlist != nullptr && banlist->IsDomain();
 }
 
-std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck) const noexcept
+std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck, uint32_t* culprit) const noexcept
 {
 	using namespace Error;
 	using namespace YGOPro;
 	// Handy shortcuts.
-	auto MakeErrorPtr = [](DeckOrCard type, uint32_t value)
+	auto Blame = [culprit](uint32_t code)
 	{
+		if(culprit != nullptr)
+			*culprit = code;
+	};
+	auto MakeErrorPtr = [&Blame](DeckOrCard type, uint32_t value)
+	{
+		Blame(value);
 		return std::make_unique<STOCMsg>(MakeDeckError(type, value));
 	};
 	auto MakeErrorLimitsPtr = [](DeckOrCard type, std::size_t got, const auto& lim)
@@ -399,8 +454,14 @@ std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck) co
 	}();
 	// Check for forbidden types before aliasing.
 	for(const auto [code, count] : aliased)
+	{
 		if(cdb->DataFromCode(code).type & hostInfo.forb)
-			return MakeErrorPtr(CARD_FORBIDDEN_TYPE, 0);
+		{
+			auto error = MakeErrorPtr(CARD_FORBIDDEN_TYPE, 0);
+			Blame(code);
+			return error;
+		}
+	}
 	// Save alias mapping while updating map to only store aliased counts.
 	const auto aliases = [&]()
 	{
@@ -472,7 +533,11 @@ std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck) co
 		{
 			const auto type = cdb->DataFromCode(code).type;
 			if((type & TYPE_MONSTER) != 0U && (type & (TYPE_LINK | TYPE_PENDULUM)) != 0U)
-				return MakeErrorPtr(CARD_FORBIDDEN_TYPE, 0);
+			{
+				auto error = MakeErrorPtr(CARD_FORBIDDEN_TYPE, 0);
+				Blame(code);
+				return error;
+			}
 		}
 		const auto& points = banlist->Points();
 		auto PointsOf = [&](uint32_t code) -> uint32_t
@@ -498,8 +563,12 @@ std::unique_ptr<YGOPro::STOCMsg> Context::CheckDeck(const YGOPro::Deck& deck) co
 			for(const auto code : *pile)
 				total += PointsOf(code);
 		if(total > banlist->GenesysCap())
+		{
+			Blame(*std::max_element(codes.begin(), codes.end(),
+				[&PointsOf](uint32_t a, uint32_t b){return PointsOf(a) < PointsOf(b);}));
 			return std::make_unique<STOCMsg>(MakeDeckError(
 				GENESYS_POINTS, total, 0U, banlist->GenesysCap()));
+		}
 	}
 	return nullptr;
 }

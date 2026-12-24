@@ -16,6 +16,7 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 | `DISCORD_CDN` | Where the photos are read. Default: `https://cdn.discordapp.com`; only tests change it |
 | `GAME_HOST`, `GAME_PORT` | Address of Multirole for players. Default: the host of `PUBLIC_URL`, 7911 |
 | `MULTIROLE_URL`, `MATCH_API_KEY_FILE` | Match endpoint. Default: `http://server:7980`, `/run/secrets/match-api.key` |
+| `BOTS_URL` | Address of the [bots](../bots/README.md) for online rooms, such as `http://bots:8090`. Without it there are none |
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
 | `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused in the ranking with custom cards. Empty: not checked |
 | `GITHUB_API` | Where that commit is read. Default: `https://api.github.com`; only tests change it |
@@ -45,6 +46,8 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `POST /v1/queue` `{version, cards, rankings}` | Looks for a match in one or more rankings (their ids). The first match ends the search in all of them. Errors: `no_such_ranking`, `old_version`, `old_cards`, `busy`, `wait`, `banned`, `server_down` |
 | `DELETE /v1/queue` | Stops looking |
 | `GET /v1/status` | `{queue, match, playing, wait, banned, profile, rules}`. `rules` has the ban list and the allowed cards of each ranking, to check the decks before the search. Must be asked at least every 30 s to stay in the queue |
+| `GET /v1/bots?room=<id>` | `{bots: [{id, name, fits}]}`, for the player who hosts that room. `fits`: it has a deck that the room allows |
+| `POST /v1/bots` `{room, bot}` | Sends that bot to the room, where it is some seconds later. Errors of both: `not_host`, `no_bots_here` (not one against one), `room_full`, `no_such_bot`, `deck_refused`, `bots_full`, `bots_off`, `server_down`, `too_many_requests` |
 | `GET /v1/photos/<key>` | The photo of a player (PNG), without signing in. `profile.photo` is the key, or empty |
 | `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
 

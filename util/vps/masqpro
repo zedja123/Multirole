@@ -12,6 +12,8 @@
 #   masqpro cards <server>            Gets the newest cards, scripts and ban lists
 #   masqpro update <server> <image> [now]   Changes to another version of the server
 #   masqpro back <server> [now]       Returns to the version before the last update
+#   masqpro bots <server> <number>    Lets players bring that many bots at once to their rooms. "off" ends it
+#   masqpro logs <server> bots [lines]
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
 #   masqpro web stop
@@ -33,17 +35,18 @@ export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
 die() { echo "$*" >&2; exit 1; }
 
-# Sets NAME, DIR, SERVICE, ROOMS, LIST, MEMORY and CPUS.
+# Sets NAME, DIR, SERVICE, BOTS, ROOMS, LIST, MEMORY and CPUS.
 server() {
 	case ${1:-} in
 		live) ROOMS=7911 LIST=7922 MEMORY=2g CPUS=1.5 ;;
 		test) ROOMS=7921 LIST=7932 MEMORY=1g CPUS=1 ;;
 		*) die "Say which server: live or test." ;;
 	esac
-	NAME=masqpro-$1 DIR=$ROOT/$1 SERVICE=masqpro-$1-service
+	NAME=masqpro-$1 DIR=$ROOT/$1 SERVICE=masqpro-$1-service BOTS=masqpro-$1-bots
 }
 
 has_service() { [[ -f $DIR/service.env ]]; }
+has_bots() { has_service && [[ -f $DIR/bots ]]; }
 
 exists() { docker container inspect "${1:-$NAME}" &>/dev/null; }
 running() { [[ $(docker container inspect -f '{{.State.Running}}' "${1:-$NAME}" 2>/dev/null) == true ]]; }
@@ -54,6 +57,7 @@ rooms() {
 
 get_image() { docker image inspect "$1" &>/dev/null || docker pull "$1"; }
 
+bots_image() { sed 's/masqpro-server:/masqpro-bots:/' <<<"$1"; }
 service_image() { sed 's/masqpro-server:/masqpro-service:/' <<<"$1"; }
 
 # The private network of the server and its service, and the key with which they recognize each other.
@@ -122,6 +126,7 @@ start_service() {
 	# The port that players use: with another one, the client neither shows who the player is nor finds ranked rooms.
 	local extra=(-e "GAME_PORT=$ROOMS")
 	if [[ -f $DIR/domain ]]; then extra+=(-e "PUBLIC_URL=https://$(<"$DIR/domain")"); fi
+	if has_bots; then extra+=(-e "BOTS_URL=http://bots:8090"); fi
 	# User 0 of this Docker is the user "masqpro", the only one who can read the secrets. They are files, because
 	# "docker inspect" shows environment variables.
 	if docker run -d --name "$SERVICE" --init --restart unless-stopped --user 0:0 \
@@ -150,9 +155,46 @@ start_service() {
 	return 1
 }
 
+# Bots for the rooms of players. They read the cards of the server, and give way to it when the processor is busy.
+start_bots() {
+	has_bots || return 0
+	if running "$BOTS"; then echo "The bots of the $1 server are already running."; return 0; fi
+	local image
+	image=$(bots_image "$(<"$DIR/image")")
+	if ! get_image "$image"; then
+		echo "The bots of this version could not be downloaded, or this version has none. Everything else works." >&2
+		return 0
+	fi
+	if exists "$BOTS"; then docker rm -f "$BOTS" >/dev/null; fi
+	docker run -d --name "$BOTS" --init --restart unless-stopped --user 0:0 \
+		--memory 1536m --memory-swap 1536m --cpus 1 --cpu-shares 256 --pids-limit 200 --read-only --tmpfs /tmp:size=64m \
+		--cap-drop ALL --security-opt no-new-privileges \
+		--network "$NAME" --network-alias bots \
+		-v "$DIR/sync:/cards:ro" -e "MAX_BOTS=$(<"$DIR/bots")" \
+		"$image" >/dev/null
+	echo "The bots of the $1 server are running, $(<"$DIR/bots") at once."
+}
+
 start() {
 	start_server "$1"
+	start_bots "$1"
 	start_service "$1"
+}
+
+bots() {
+	case ${2:-} in
+		off) rm -f "$DIR/bots" ;;
+		[1-9]) has_service || die "Bots need the accounts service. See: masqpro secrets"; echo "$2" >"$DIR/bots" ;;
+		*) die "Say how many at once, from 1 to 9, or off: masqpro bots $1 4" ;;
+	esac
+	docker rm -f "$BOTS" >/dev/null 2>&1 || true
+	if [[ $2 == off ]]; then echo "The $1 server has no bots."; fi
+	# The service has to know. Duels go on.
+	if running "$SERVICE"; then
+		docker stop -t 10 "$SERVICE" >/dev/null
+		start_bots "$1"
+		start_service "$1"
+	fi
 }
 
 stop() {
@@ -167,6 +209,10 @@ stop() {
 	else
 		echo "The $1 server is not running."
 	fi
+	if running "$BOTS"; then
+		docker stop -t 5 "$BOTS" >/dev/null
+		echo "The bots of the $1 server stopped."
+	fi
 	# After the server, which still sends it the results of the last duels.
 	if running "$SERVICE"; then
 		docker stop -t 10 "$SERVICE" >/dev/null
@@ -179,6 +225,7 @@ update() {
 	[[ -n $image ]] || die "Say which version: masqpro update $1 <image>"
 	get_image "$image"
 	if has_service; then get_image "$(service_image "$image")"; fi
+	if has_bots; then get_image "$(bots_image "$image")" || true; fi
 	mkdir -p "$DIR"
 	if [[ -f $DIR/image && $(<"$DIR/image") != "$image" ]]; then cp "$DIR/image" "$DIR/previous"; fi
 	stop "$1" "${3:-}"
@@ -226,6 +273,11 @@ status() {
 		fi
 		if running "$SERVICE"; then
 			docker stats --no-stream --format '  accounts service: memory {{.MemUsage}}, CPU {{.CPUPerc}}' "$SERVICE"
+		fi
+		if running "$BOTS"; then
+			docker stats --no-stream --format '  bots: memory {{.MemUsage}}, CPU {{.CPUPerc}}' "$BOTS"
+		elif running && has_bots; then
+			echo "  bots: STOPPED"
 		fi
 	done
 	if exists masqpro-web; then
@@ -401,12 +453,14 @@ command=${1:-}
 case $command in
 	status | backup) "$command" ;;
 	web) web "${@:2}" ;;
-	start | stop | update | back | cards | secrets) server "${2:-}"; "$command" "${@:2}" ;;
+	start | stop | update | back | cards | secrets | bots) server "${2:-}"; "$command" "${@:2}" ;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
 	logs)
 		server "${2:-}"
 		if [[ ${3:-} == service ]]; then
 			docker logs --tail "${4:-50}" "$SERVICE" 2>&1
+		elif [[ ${3:-} == bots ]]; then
+			docker logs --tail "${4:-50}" "$BOTS" 2>&1
 		else
 			docker logs --tail "${3:-50}" "$NAME" 2>&1
 		fi

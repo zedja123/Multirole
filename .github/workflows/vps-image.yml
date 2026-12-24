@@ -1,6 +1,6 @@
 name: vps-image
-# Builds the server for the VPS (util/vps) and the service beside it (service) and keeps each version in the packages of this
-# repository, both with the same tag. It installs nothing: "masqpro update" on the VPS does.
+# Builds the server for the VPS (util/vps), the service beside it (service) and the bots for rooms (bots) and keeps each version in the packages of this
+# repository, all with the same tag. It installs nothing: "masqpro update" on the VPS does.
 on:
   push:
     branches: [master, 'test/**']
@@ -47,6 +47,15 @@ jobs:
           --label "org.opencontainers.image.revision=$server" \
           -t "$service" multirole/service
         echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        # Slow to build, and the same for most changes: its content is the tag that says if there is one already.
+        parts="ghcr.io/${OWNER,,}/masqpro-bots:parts-$(git -C multirole rev-parse HEAD:bots | cut -c1-12)"
+        bots="ghcr.io/${OWNER,,}/masqpro-bots:$tag"
+        if ! docker pull -q "$parts"; then
+          docker build --label "org.opencontainers.image.source=$SOURCE" -t "$parts" multirole/bots
+        fi
+        docker tag "$parts" "$bots"
         docker push "$service"
+        docker push "$parts"
+        docker push "$bots"
         docker push "$image"
         echo "Install it with: \`masqpro update test $image\`" >> "$GITHUB_STEP_SUMMARY"

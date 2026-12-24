@@ -29,7 +29,7 @@ public:
 	using PosType = std::pair<uint8_t, uint8_t>;
 	static constexpr PosType POSITION_SPECTATOR = {UINT8_MAX, UINT8_MAX};
 
-	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, std::optional<Endpoint::Pass> account, PosType position = POSITION_SPECTATOR) noexcept;
+	Client(Lobby& lobby, std::shared_ptr<Instance> r, boost::asio::ip::tcp::socket socket, std::string ip, std::string name, std::optional<Endpoint::Pass> account, PosType position = POSITION_SPECTATOR, bool bot = false) noexcept;
 	~Client() noexcept;
 	void Start() noexcept;
 
@@ -38,6 +38,8 @@ public:
 	const std::string& Name() const noexcept;
 	// Nothing if they are not signed in. The name in a match can be another.
 	const std::optional<Endpoint::Pass>& Account() const noexcept;
+	// A bot of the server (MASQPro), see docs/bots.md.
+	bool IsBot() const noexcept;
 	PosType Position() const noexcept;
 	bool Ready() const noexcept;
 	const YGOPro::Deck* OriginalDeck() const noexcept;
@@ -45,7 +47,7 @@ public:
 	const YGOPro::Deck* CurrentDeck() const noexcept;
 
 	// Set this client as kicked from the room its in, preventing its IP
-	// from joining in the future.
+	// from joining in the future. All bots have the same IP, so not theirs.
 	void MarkKicked() const noexcept;
 
 	// Setters
@@ -69,6 +71,7 @@ private:
 	const std::string ip;
 	const std::string name;
 	const std::optional<Endpoint::Pass> account;
+	const bool bot;
 	bool connectionLost;
 	bool disconnecting;
 	PosType position;

@@ -1,0 +1,123 @@
+diff --git a/rust/crates/decklight-edopro/src/client.rs b/rust/crates/decklight-edopro/src/client.rs
+index c497920..48bb247 100644
+--- a/rust/crates/decklight-edopro/src/client.rs
++++ b/rust/crates/decklight-edopro/src/client.rs
+@@ -349,8 +349,11 @@ impl SeatAgent {
+     fn rps(&mut self) -> u8 {
+         match self {
+             SeatAgent::Raw(a) => a.rps(),
+-            // A stream seat's RPS is the fixed `--hand`; without one, throw scissors (a legal throw).
+-            SeatAgent::Stream(_) => 1,
++            // A stream seat's RPS is the fixed `--hand`; without one, by chance: a person sees a pattern.
++            SeatAgent::Stream(_) => {
++                use std::hash::BuildHasher;
++                1 + (std::collections::hash_map::RandomState::new().hash_one(0u8) % 3) as u8
++            }
+         }
+     }
+ 
+@@ -957,6 +960,11 @@ impl<'e> ClientSession<'e> {
+                             return TIMEOUT;
+                         }
+                         let t = f.payload[0] as u32;
++                        // MASQPro's core tells its client which kind of summon to animate (MSG_RITUALSUMMONING to
++                        // MSG_PENDULUMSUMMONED). The usual messages follow, and nothing here knows these.
++                        if (200..=211).contains(&t) {
++                            continue;
++                        }
+                         if t == C::MSG_START {
+                             if let Some(sock) = self.sock.as_ref() {
+                                 let _ = sock.set_read_timeout(Some(self.cfg.timeout)); // the siding limit ends here
+@@ -1108,10 +1116,9 @@ impl<'e> ClientSession<'e> {
+                         }
+                     }
+                     STOC_REMATCH => {
+-                        // The server asks once per single duel (`best_of <= 1`); decline and stay connected:
+-                        // it answers with `STOC_DUEL_END` and closes the room. A match never reaches this (it
+-                        // goes to `Sidedecking` between duels and to `Closing` after the decisive one).
+-                        if let Err(e) = self.send(CTOS_REMATCH_RESPONSE, &[0]) {
++                        // The server asks after each single duel (`best_of <= 1`). The bot always wants another one:
++                        // it starts like the next duel of a match, and ends with `STOC_DUEL_END` if the player does not.
++                        if let Err(e) = self.send(CTOS_REMATCH_RESPONSE, &[1]) {
+                             self.alert(&e);
+                             return TIMEOUT;
+                         }
+diff --git a/rust/crates/decklight-tools/src/bin/product_join.rs b/rust/crates/decklight-tools/src/bin/product_join.rs
+index 77c8519..702c14b 100644
+--- a/rust/crates/decklight-tools/src/bin/product_join.rs
++++ b/rust/crates/decklight-tools/src/bin/product_join.rs
+@@ -178,6 +178,8 @@ struct ProductSeat {
+     lat: Vec<f64>,
+     /// Decisions whose search did not fit the room clock (the policy's pick was played).
+     clock_fallbacks: usize,
++    /// The search failed in this duel, so the policy plays the rest of it.
++    search_off: bool,
+     /// The seed of the duel being played: `game_seed` + the duels this seat already closed in the room (a Bo3
+     /// room plays several duels on one connection, and the second one must not repeat the first's worlds).
+     duel_seed: u64,
+@@ -315,6 +317,7 @@ impl StreamAgent for ProductSeat {
+         self.last_obs = None;
+         self.lat.clear();
+         self.clock_fallbacks = 0;
++        self.search_off = false;
+         self.own_clock = None;
+         self.clock_min = None;
+         self.turn = -1;
+@@ -399,13 +402,19 @@ impl StreamAgent for ProductSeat {
+             turn: cur_turn,
+             turn_used0,
+             clock_fallbacks,
++            search_off,
+             ..
+         } = self;
+         let st = st.as_mut().ok_or("ALERT product_join: decide before begin")?;
+         let live = live.as_mut().ok_or("ALERT product_join: decide without a seat stream")?;
+         // This decision's view of the seat's own state: the book the adopted worlds take, and the codes the
+         // deck prior may condition on.
+-        live.begin_decision(&view.state)?;
++        if !*search_off {
++            if let Err(e) = live.begin_decision(&view.state) {
++                eprintln!("ALERT product_join: {e}: playing the policy's picks until the duel ends");
++                *search_off = true;
++            }
++        }
+         // The room clock: a search that would overrun it plays the policy's pick instead. The budget is per turn
+         // (both seats' clocks reset at each new turn), and the seat's own reported clock bounds it too.
+         let used = st.res.det_s + st.res.search_s;
+@@ -422,7 +431,9 @@ impl StreamAgent for ProductSeat {
+         .min(clock_left.unwrap_or(f64::INFINITY));
+         let clock_now = own_clock.map(|(s, t)| (s - t.elapsed().as_secs_f64()).max(0.0));
+         let mut p = params.clone();
+-        if left < MIN_SEARCH_S {
++        if *search_off {
++            p.conf_skip = 0.0;
++        } else if left < MIN_SEARCH_S {
+             p.conf_skip = 0.0; // never searches: the policy's argmax is played
+             *clock_fallbacks += 1;
+             eprintln!(
+@@ -440,7 +451,16 @@ impl StreamAgent for ProductSeat {
+         }
+         let n_log0 = st.res.log.len();
+         let k = st.res.choices.len();
+-        let a = st.decide_stream(search, nets, &p, live, &obs, me as i32)?;
++        let a = match st.decide_stream(search, nets, &p, live, &obs, me as i32) {
++            // A search that fails must not cost the duel: the policy alone goes on.
++            Err(e) if p.conf_skip > 0.0 => {
++                eprintln!("ALERT product_join: {e}: playing the policy's picks until the duel ends");
++                *search_off = true;
++                p.conf_skip = 0.0;
++                st.decide_stream(search, nets, &p, live, &obs, me as i32)?
++            }
++            r => r?,
++        };
+         let searched = st.res.log.len() > n_log0 && st.res.log.last().is_some_and(|e| e.searched);
+         // One line per decision of this seat, as `product_games`' dump carries them (`--moves` compares a local
+         // game's whole choice list; a joined seat only ever sees its own decisions).
+@@ -945,6 +965,7 @@ fn main() {
+         },
+         lat: Vec::new(),
+         clock_fallbacks: 0,
++        search_off: false,
+         duel_seed: game_seed,
+         rules: None,
+         duel_winner: None,

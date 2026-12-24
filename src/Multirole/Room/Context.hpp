@@ -1,6 +1,7 @@
 #ifndef ROOM_CONTEXT_HPP
 #define ROOM_CONTEXT_HPP
 #include <map>
+#include <optional>
 #include <set>
 #include <shared_mutex>
 
@@ -72,6 +73,18 @@ public:
 	bool IsStarted() const noexcept;
 	bool IsPrivate() const noexcept;
 	DuelistsMap GetDuelistsNames() const noexcept;
+
+	struct FittedDeck
+	{
+		std::vector<uint32_t> main;
+		std::vector<uint32_t> side;
+	};
+
+	// Takes out the cards that this room does not allow. For those of the Main
+	// Deck, spares take their place, in order. Nothing if the deck would be
+	// another one after that. Only reads what never changes, so any thread
+	// can call it.
+	std::optional<FittedDeck> FitDeck(FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept;
 
 	/*** STATE AND EVENT HANDLERS ***/
 	// State/ChoosingTurn.cpp
@@ -229,7 +242,7 @@ private:
 	bool IsDomain() const noexcept;
 
 	// Check if a given deck is valid on the current room options.
-	std::unique_ptr<YGOPro::STOCMsg> CheckDeck(const YGOPro::Deck& deck) const noexcept;
+	std::unique_ptr<YGOPro::STOCMsg> CheckDeck(const YGOPro::Deck& deck, uint32_t* culprit = nullptr) const noexcept;
 
 	// Whether the time that a match gave its players really is over: the event
 	// may have been on its way while the time was set again.

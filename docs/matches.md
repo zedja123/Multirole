@@ -113,6 +113,8 @@ pass      = contents + "." + base64url(HMAC-SHA256(key, "pass:" + contents))
 
 **Older clients send no pass, so turn `requireSignIn` on only after a release that does.**
 
+[Bots for the rooms of players](bots.md) use this endpoint too.
+
 ## Tests
 
 `test/matches/sign_in_test.py` tries good and bad passes, with and without `requireSignIn`.

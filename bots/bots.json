@@ -1,0 +1,27 @@
+{
+	"bots": [
+		{"id": "blackwing", "name": "Blackwing"},
+		{"id": "blitzclique", "name": "Blitzclique"},
+		{"id": "blue-eyes", "name": "Blue-Eyes"},
+		{"id": "branded", "name": "Branded"},
+		{"id": "cyber-dragon", "name": "Cyber Dragon"},
+		{"id": "dragunity", "name": "Dragunity"},
+		{"id": "elfnote", "name": "Elfnote"},
+		{"id": "infernity", "name": "Infernity"},
+		{"id": "invoked", "name": "Invoked"},
+		{"id": "magistus", "name": "Magistus"},
+		{"id": "maliss", "name": "Maliss"},
+		{"id": "mermail", "name": "Mermail"},
+		{"id": "phantom-knights", "name": "Phantom Knights"},
+		{"id": "radiant-typhoon", "name": "Radiant Typhoon"},
+		{"id": "sacred-beasts", "name": "Sacred Beasts"},
+		{"id": "shaddoll", "name": "Shaddoll"},
+		{"id": "sky-striker", "name": "Sky Striker"},
+		{"id": "traptrix", "name": "Traptrix"},
+		{"id": "wiccanthrope", "name": "Wiccanthrope", "model": "wiccanthrope"}
+	],
+	"spares": [
+		10045474, 10045474, 10045474, 97268402, 97268402, 97268402, 59438930, 59438930, 73642296, 73642296, 27204311, 27204311,
+		24299458, 24299458, 14087893, 14087893, 40605147, 40605147, 43898403, 43898403, 8267140, 8267140, 83764718, 12580477, 18144506
+	]
+}

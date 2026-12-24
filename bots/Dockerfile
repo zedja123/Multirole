@@ -1,0 +1,41 @@
+# decklight as the player of the bots in online rooms. See README.md.
+#
+#   docker build -t masqpro-bots bots
+FROM rust:1.97-trixie AS build
+# decklight 0.4.0 with matches in rooms: side deck times, and what a match showed so far.
+ARG DECKLIGHT=4836feb
+ARG REPOSITORY=https://github.com/zedja123/decklight
+RUN git clone -q "$REPOSITORY" /src && cd /src && git checkout -q "$DECKLIGHT" && \
+	git submodule update -q --init --depth 1 third_party/ygopro-core
+WORKDIR /src
+RUN bash scripts/release/fetch_release.sh && bash scripts/dev/patch_core.sh
+COPY decklight.patch /
+RUN git apply /decklight.patch && cd rust && \
+	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
+RUN mkdir -p /decklight/nets && cd /decklight && \
+	cp /src/rust/target/release/product_join /src/build/rust/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \
+	strip product_join *.so && \
+	cp /src/config/wsp/s1_lookup.json /src/LICENSE /src/NOTICE ./ && \
+	cp -r /src/third_party/tsoj-belief/lua_fixes lua_fixes && \
+	cp -r /src/data/cache/wsp_prior/public prior && \
+	cp -r /src/data/cache/onnx/ppoB40 nets/base
+
+FROM python:3.13-slim-trixie AS data
+RUN pip install -q --no-cache-dir onnxruntime==1.31.1
+COPY --from=build /decklight /decklight
+COPY --from=build /src/data/cards/emb/qwen3-0.6b-d512.npz /official.npz
+COPY wiccanthrope.tar.xz join_cards.py /
+# The trained parts replace those of the usual bot.
+RUN cp -r /decklight/nets/base /decklight/nets/wiccanthrope && \
+	python -c "import tarfile; tarfile.open('/wiccanthrope.tar.xz').extractall('/decklight/nets/wiccanthrope', filter='data')" && \
+	mv /decklight/nets/wiccanthrope/cards.npz /custom.npz && \
+	python /join_cards.py /official.npz /custom.npz /decklight/cards.npz && \
+	cp /usr/local/lib/python3.13/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 /decklight/libonnxruntime.so
+
+FROM python:3.13-slim-trixie
+COPY --from=data /decklight /decklight
+WORKDIR /bots
+COPY play.py bots.json decklight.patch ./
+COPY decks decks
+EXPOSE 8090
+CMD ["python", "-u", "play.py"]
