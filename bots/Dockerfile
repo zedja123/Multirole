@@ -4,13 +4,18 @@
 FROM rust:1.97-trixie AS build
 # decklight 0.4.0 with matches in rooms: side deck times, and what a match showed so far.
 ARG DECKLIGHT=4836feb
+# How a bot counts a Deck that the rules refill (https://github.com/zedja123/decklight/pull/4).
+ARG REFILLS=6ea2e2887a6bf4a7077bddaf92772a88ad9a2597
 ARG REPOSITORY=https://github.com/zedja123/decklight
 RUN git clone -q "$REPOSITORY" /src && cd /src && git checkout -q "$DECKLIGHT" && \
 	git submodule update -q --init --depth 1 third_party/ygopro-core
 WORKDIR /src
 RUN bash scripts/release/fetch_release.sh && bash scripts/dev/patch_core.sh
 COPY decklight.patch /
-RUN git apply /decklight.patch && cd rust && \
+RUN git fetch -q origin "$REFILLS" && \
+	git diff "$REFILLS~2" "$REFILLS" -- rust/crates/decklight-view rust/crates/decklight-edopro/src/client.rs \
+		rust/crates/decklight-tools/src/bin/product_join.rs | git apply && \
+	git apply /decklight.patch && cd rust && \
 	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
 RUN mkdir -p /decklight/nets && cd /decklight && \
 	cp /src/rust/target/release/product_join /src/build/rust/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \

@@ -82,8 +82,8 @@ class Game:
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
 		        "--extra-dir", CARDS / "custom", "--stale-cards-ok", "--record-dir", folder, "--no-stream-record",
 		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS,
-		        # The search repeats the duel in an engine without the rules of the bosses.
-		        *(("--conf-skip", 0) if self.bot.get("boss") else ())]
+		        # The search repeats the duel in an engine without the rules of the bosses, and these refill the Deck.
+		        *(("--conf-skip", 0, "--deck-refills") if self.bot.get("boss") else ())]
 
 	def play(self):
 		with tempfile.TemporaryDirectory(prefix="bot.") as folder:

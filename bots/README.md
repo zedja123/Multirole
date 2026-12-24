@@ -12,6 +12,8 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
   other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
   without the search if that fails.
+- `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
+  (`--deck-refills`).
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
   (`join_cards.py` adds them to the official ones). To replace it, use the same file names: `policy.onnx`, `card_proj.onnx`,
   `unknown.npy`, `cards.npz`. Custom cards made after it still work, but the bots do not understand their text.
