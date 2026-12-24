@@ -16,9 +16,11 @@ export interface HomeData {
 interface Download {
   system: string;
   label: string;
-  /** Null: not offered yet. A name shows the link. */
-  file: string | null;
+  file: string;
+  /** HTML. */
   note: string;
+  /** What the visitor needs before the file is of use: the big button then leads to the list. */
+  needs?: string;
   is?: RegExp;
 }
 
@@ -28,8 +30,15 @@ const DOWNLOADS: readonly Download[] = [
   { system: "Android", label: "Android", file: "MASQPro.apk", note: "Experimental. Allow your browser to install apps when Android asks.", is: /Android/ },
   { system: "Debian, Ubuntu, Mint", label: "Linux (.deb)", file: "MASQPro-linux.deb", note: "Updates itself.", is: /Linux|X11/ },
   { system: "Other Linux", label: "Linux (AppImage)", file: "MASQPro-linux.AppImage", note: "Make the file executable, then open it. Updates itself." },
-  { system: "macOS", label: "macOS", file: null, note: "In testing.", is: /Macintosh/ },
-  { system: "iPhone and iPad", label: "iPhone", file: null, note: "In testing. Will need AltStore or Sideloadly to install.", is: /iPhone|iPad/ },
+  { system: "macOS", label: "macOS", file: "MASQPro-macos.dmg", note: "Experimental, for Intel and Apple chips. Drag MASQPro to Applications. The first time, allow it with Open Anyway in System Settings &gt; Privacy &amp; Security.", is: /Macintosh/ },
+  {
+    system: "iPhone and iPad",
+    label: "iPhone",
+    file: "MASQPro-ios.ipa",
+    note: 'Experimental, not yet tested on a real device. Not in the App Store: install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> and your own Apple account. A free account must renew it every 7 days.',
+    needs: "AltStore or Sideloadly",
+    is: /iPhone|iPad/,
+  },
 ];
 
 function ownDownload(userAgent: string): Download | undefined {
@@ -72,8 +81,8 @@ const cost = (name: string, points: number) =>
 export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: HomeData): string {
   const link = (file: string) => e(new URL(file, downloadUrl).href);
   const own = ownDownload(userAgent);
-  const main = own?.file ? own : own ? undefined : DOWNLOADS[0]!;
-  const href = (d: Download) => (d.system === "Windows" ? e(downloadUrl) : link(d.file!));
+  const main = own ?? DOWNLOADS[0]!;
+  const href = (d: Download) => (d.system === "Windows" ? e(downloadUrl) : link(d.file));
   const title = "MASQPro: Yu-Gi-Oh! duels with Domain, Genesys and custom cards";
   const about = "A free Yu-Gi-Oh! duel simulator with Domain for 2 to 4 players, Genesys, four rankings and custom cards.";
 
@@ -97,11 +106,11 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
   <div class="lead">
     <p>A free Yu-Gi-Oh! duel simulator. Play Domain with up to four players, Genesys, ranked matches and custom cards.</p>
     ${
-      main
-        ? `<a class="button" href="${href(main)}">Download for ${e(main.label)}</a>
+      main.needs
+        ? `<a class="button" href="#download">See the ${e(main.label)} download</a>
+    <p class="wait">You install it with ${e(main.needs)}.</p>`
+        : `<a class="button" href="${href(main)}">Download for ${e(main.label)}</a>
     <a class="other" href="#download">Other systems</a>`
-        : `<a class="button" href="#download">See the downloads</a>
-    <p class="wait">${e(own!.system)} is in testing. Windows, Linux and Android are ready.</p>`
     }
   </div>
   ${picture("ip3", 1504, 1580, "I:P Masquerena kicking toward the viewer", "(max-width: 60rem) 105vw, 50vw", true)}
@@ -183,7 +192,7 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
       ${[1, 2, 3, 4].map((n) => `<li><span>${n} ${n === 1 ? "player" : "players"}</span><i style="--n:${n}"></i><b>${(n * 8000).toLocaleString("en-US")} LP</b></li>`).join("\n      ")}
     </ul>
     <p>Each player has a field and 8,000 LP of their own. The boss has a skill, and it does not lose by running out of cards. An alternate win condition doesn't end the duel: it deals 8,000 damage to the boss.</p>
-    <p>Bots that join online rooms are also planned.</p>
+    <p>You can already duel a bot online: host a room for one against one, then choose Add a bot.</p>
   </div>
 </section>
 
@@ -193,7 +202,7 @@ export function home({ publicUrl, downloadUrl, appId, ladders, userAgent }: Home
     <h2>Download MASQPro</h2>
     <ul class="files">
       ${DOWNLOADS.map(
-        (d) => `<li${d === own ? ' class="own"' : ""}><span><b>${e(d.system)}</b> ${e(d.note)}</span>${d.file ? `<a href="${href(d)}" aria-label="Download for ${e(d.label)}">Download</a>` : `<em>Coming</em>`}</li>`,
+        (d) => `<li${d === own ? ' class="own"' : ""}><span><b>${e(d.system)}</b> ${d.note}</span><a href="${href(d)}" aria-label="Download for ${e(d.label)}">Download</a></li>`,
       ).join("\n      ")}
     </ul>
   </div>
@@ -266,7 +275,7 @@ h1 { font-size: calc((100vw - 2 * var(--side)) / 5.8); line-height: 1; letter-sp
 .button:hover { translate: 0 .15rem; box-shadow: 0 .25rem 0 #1d0a45, 0 .7rem 1rem #7a1d0066; }
 .button:active { translate: 0 .4rem; box-shadow: 0 0 0 #1d0a45; }
 .other { display: inline-block; margin-top: 1rem; font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
-.wait { font-size: 1.05rem; }
+.wait { font-size: 1.05rem; max-width: 15rem; }
 .hero .art { position: absolute; z-index: 2; width: min(50vw, 50rem, 82svh); right: var(--side); bottom: .5rem; animation: kick .7s cubic-bezier(.2, .9, .25, 1) both; }
 @keyframes kick { from { transform: translate(18%, 14%) rotate(9deg); opacity: 0; } }
 
@@ -328,9 +337,8 @@ td b { display: inline-block; min-width: 1.6em; }
 .files li { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; padding: .9rem 0; border-top: 1px solid #1d103344; }
 .files li:first-child { border: 0; }
 .files li b { display: block; font-size: 1.25rem; }
-.files a { flex: none; background: var(--suit); color: #fff; padding: .6rem 1.1rem; font-weight: 700; text-decoration: none; }
-.files a:hover { background: var(--violet); }
-.files em { flex: none; font-style: normal; font-weight: 700; }
+.files li > a { flex: none; background: var(--suit); color: #fff; padding: .6rem 1.1rem; font-weight: 700; text-decoration: none; }
+.files li > a:hover { background: var(--violet); }
 .files .own { background: #ffd052; margin: 0 -1.5rem; padding-inline: 1.5rem; }
 section.play { padding-block: 1.5rem 4rem; background: linear-gradient(#5a31b3, #351779); color: #fff;
   display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 2.5rem; }
