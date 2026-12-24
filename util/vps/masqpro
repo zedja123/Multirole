@@ -479,7 +479,10 @@ backup() {
 	# tar gives 1 when a file changes meanwhile, such as a replay being written.
 	tar -C "$ROOT" -czf "$file.part" "${paths[@]}" || (($? == 1))
 	mv "$file.part" "$file"
-	find "$dest" -name '*.tar.gz' -printf '%f\n' | sort -r | tail -n +$((KEEP_BACKUPS + 1)) |
+	# Keeps the last copies, and the last one of each day, so that a day with many of them does not push out the older days.
+	find "$dest" -name '*.tar.gz' -printf '%f\n' | sort -r |
+		awk -v keep="$KEEP_BACKUPS" '{ day = substr($0, 1, 10); first = !(day in days); days[day]; if (first) count++ }
+			NR > keep && !(first && count <= keep)' |
 		while read -r name; do rm -- "$dest/$name"; done
 	echo "Saved $file ($(du -h "$file" | cut -f1))"
 	[[ -z $failed ]] || die "The accounts are NOT in this copy:$failed"

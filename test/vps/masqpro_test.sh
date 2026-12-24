@@ -88,6 +88,12 @@ check "only the owner reads the copies" "700 600" bash -c \
 	'echo $(stat -c %a "$MASQPRO_ROOT/backups" "$MASQPRO_ROOT"/backups/*.tar.gz)'
 files=$(tar tzf "$MASQPRO_ROOT"/backups/*.tar.gz)
 check "the copy has the accounts" "test/accounts/backup.db" echo "$files"
+for name in 2020-01-0{1,2,3,4}-{070000,080000}; do touch "$MASQPRO_ROOT/backups/$name.tar.gz"; done
+MASQPRO_KEEP_BACKUPS=3 m backup >/dev/null
+# The last 3 are the two of today and the last of the 4th. The last 3 days are today, the 4th and the 3rd.
+check "old copies go, one of each day stays" "2020-01-03-080000.tar.gz 2020-01-04-080000.tar.gz 2" bash -c \
+	'cd "$MASQPRO_ROOT/backups"; echo 2020* $(ls | grep -vc ^2020)'
+rm "$MASQPRO_ROOT"/backups/2020*
 check "the copy has no secret or key" "clean" bash -c "grep -E 'service.env|\\.key|accounts.db' <<<'$files' || echo clean"
 
 check "update changes both" "accounts service of the test server is running" m update test fake/masqpro-server:v2
