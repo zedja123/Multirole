@@ -402,4 +402,13 @@ void Replay::Serialize() noexcept
 	messages.pop_back();
 }
 
+void Replay::HideNames() noexcept
+{
+	int number = 0;
+	for(auto& team : duelists)
+		for(auto& d : team)
+			if(!d.second.isBot)
+				d.second.name = "Player " + std::to_string(++number);
+}
+
 } // namespace YGOPro

@@ -263,6 +263,9 @@ private:
 	StateVariant StartBossDuel() noexcept;
 	// State/Dueling.cpp
 	State::Dueling MakeDueling(const std::array<uint8_t, 2U>& currentPos) const;
+	// Keeps the duel for later study if a bot is in it, see docs/bots.md.
+	void StartBotDuel(State::Dueling& s, int64_t time) const;
+	void SaveBotDuel(State::Dueling& s, const DuelFinishReason& dfr) const noexcept;
 	// Domain with 3-4 players: draws the seats and who goes first.
 	StateVariant StartMultiplayerDuel();
 	// Returns nullptr if there is no such client (anymore).

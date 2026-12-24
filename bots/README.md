@@ -26,6 +26,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `CARDS` | The folder `sync` of that server, only read. Default: `/cards`. The bot must have the same cards and scripts |
 | `MAX_BOTS` | Most bots at once. Default: 1 |
 | `BOT_OPTIONS` | Options of the program. Default: `--search-budget 60 --think 0.2,0.6`: at most 60 seconds of search in each turn, and a little pause before each choice. Without the search: `--conf-skip 0 --think 0.2,0.6` |
+| `RECORDS` | Folder for what the bots did, beside the replays of the server (see [docs/bots.md](../docs/bots.md)). Without it, nothing is kept |
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
 With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.

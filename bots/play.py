@@ -4,6 +4,7 @@
   GET /bots    {"bots": [{"id", "name", "boss", "main", "side"}], "spares": [codes]}
   POST /play   {"bot", "name", "room", "ticket", "owner", "main", "side"}   503 if too many bots play
 """
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,8 @@ MAX_BOTS = int(os.environ.get("MAX_BOTS", 1))
 OPTIONS = os.environ.get("BOT_OPTIONS", "--search-budget 60 --think 0.2,0.6").split()
 LOAD_SECONDS, GAME_SECONDS = 90, 3 * 3600
 MAX_BODY = 1 << 16
+# Where the server keeps the replays against bots. What the bot did in them goes there too. Nothing is kept without it.
+RECORDS = Path(os.environ["RECORDS"]) if os.environ.get("RECORDS") else None
 
 
 def read_deck(path):
@@ -54,6 +57,17 @@ def log(*what):
 	print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
 
 
+def model_hash(folder):
+	"""Tells one trained policy from another."""
+	h = hashlib.sha256()
+	for f in sorted(p for p in folder.rglob("*") if p.is_file()):
+		h.update(f.name.encode())
+		with f.open("rb") as x:
+			while part := x.read(1 << 20):
+				h.update(part)
+	return h.hexdigest()[:16]
+
+
 class Game:
 	loading = threading.Lock()  # Memory and processor are needed most while the cards load: one at a time.
 
@@ -76,7 +90,7 @@ class Game:
 		(folder / "root/external").mkdir(parents=True)
 		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
 			(folder / "root" / name).symlink_to(target)
-		return [DECKLIGHT / "product_join", "--host", server[0], "--port", server[1], "--roomid", r["room"], "--password", r["ticket"],
+		return [DECKLIGHT / "product_join", *self.record(), "--host", server[0], "--port", server[1], "--roomid", r["room"], "--password", r["ticket"],
 		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
 		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
@@ -84,6 +98,26 @@ class Game:
 		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS,
 		        # The search repeats the duel in an engine without the rules of the bosses, and these refill the Deck.
 		        *(("--conf-skip", 0, "--deck-refills") if self.bot.get("boss") else ())]
+
+	def record(self):
+		"""Writes which bot plays, and gives the option with which it writes down its choices. Duels go on without it."""
+		if not RECORDS:
+			return ()
+		r, model = self.request, self.bot.get("model", "base")
+		name = f"{r['room']}-{self.id}"
+		version = DECKLIGHT / "VERSION"
+		try:
+			RECORDS.mkdir(exist_ok=True)
+			(RECORDS / f"{name}.bot.json").write_text(json.dumps({
+				"room": r["room"], "time": int(time.time()), "bot": self.bot["id"], "boss": self.bot.get("boss", False),
+				"account": r["owner"],  # A number that only the accounts service can turn into a player.
+				"main": r["main"], "side": r["side"], "model": model, "modelHash": model_hash(DECKLIGHT / "nets" / model),
+				"decklight": version.read_text().strip() if version.exists() else "", "patch": hashlib.sha256((HERE / "decklight.patch").read_bytes()).hexdigest()[:16],
+				"options": OPTIONS, "image": os.environ.get("MASQPRO_IMAGE", "")}))
+		except OSError as e:
+			log(self.id, "can't keep a record:", e)
+			return ()
+		return "--out", RECORDS / f"{name}.bot.jsonl"
 
 	def play(self):
 		with tempfile.TemporaryDirectory(prefix="bot.") as folder:

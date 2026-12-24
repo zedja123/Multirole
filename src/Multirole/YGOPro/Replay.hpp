@@ -22,6 +22,7 @@ public:
 		CodeVector main;
 		CodeVector extra;
 		CodeVector master; // Domain Deck Master (MASQPro), 0 or 1 codes.
+		bool isBot{}; // One of the server's (MASQPro), see docs/bots.md.
 	};
 
 	Replay(
@@ -43,6 +44,10 @@ public:
 	void PopBackResponse() noexcept;
 
 	void Serialize() noexcept;
+
+	// Replaces the names of the people, for the copies that are studied. The
+	// bytes change with the next call to Serialize.
+	void HideNames() noexcept;
 private:
 	const uint32_t unixTimestamp;
 	const std::array<uint64_t, 4U> seed;

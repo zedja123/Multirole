@@ -7,6 +7,8 @@
 #include <set>
 #include <variant>
 
+#include <boost/json/object.hpp>
+
 #include "../YGOPro/Replay.hpp"
 #include "../YGOPro/STOCMsg.hpp"
 
@@ -57,6 +59,8 @@ struct Dueling
 	// Players the core took out of the duel. One who left counts as out before that.
 	std::array<bool, 5U> eliminated;
 	uint8_t asked;
+	// What is kept with the replay if someone is a bot, see docs/bots.md.
+	boost::json::object botDuel;
 };
 
 struct Rematching

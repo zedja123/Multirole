@@ -216,7 +216,7 @@ def main():
 	processes, hosts = [start_server(a.build, work, a.cards.resolve())], []
 	bots_log = work / "bots.log"
 	try:
-		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--search-budget 5")  # Little search, and no pauses to think.
+		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--search-budget 5", RECORDS=str(work / "replays/bots"))  # Little search, and no pauses to think.
 		processes.append(subprocess.Popen([sys.executable, ROOT / "bots/play.py"], env=env, stdout=open(bots_log, "w"), stderr=subprocess.STDOUT))
 		env = dict(os.environ, PORT=str(st.PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
 		           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{st.DISCORD}", GAME_PORT=str(mt.ROOMS), CARDS_REPO="",
@@ -237,6 +237,19 @@ def main():
 			# decklight's import of the replay, which nobody uses, does not know every message.
 			assert all("cannot import the replay" in line for line in h.out.read_text().splitlines() if "ALERT" in line), h.out
 		print("ok     no refused moves")
+		folder = work / "replays/bots"
+		duels = [json.loads(f.read_text()) for f in folder.glob("[0-9]*.json") if not f.name.endswith(".bot.json")]
+		records = [(json.loads(f.read_text()), f.with_suffix(".jsonl").read_text().splitlines()) for f in folder.glob("*.bot.json")]
+		# Another room can get the same number later: the bot of a duel is the last one that went to that room before it.
+		of = lambda d: max((r for r in records if r[0]["room"] == d["room"] and r[0]["time"] <= d["time"]), key=lambda r: r[0]["time"])
+		assert duels and all((folder / f"{d['replay']}.yrpX").exists() and of(d) for d in duels), duels
+		for d in (d for d in duels if d["reason"] == "won"):
+			bot, lines = of(d)[0], [json.loads(x) for x in of(d)[1]]
+			assert next(p["bot"] for p in d["players"] if p["bot"]).split(" ", 1)[1].lower().replace(" ", "-") == bot["bot"], (d, bot)
+			games = [x for x in lines if x["kind"] == "game"]
+			seat = next(p["seat"] for p in d["players"] if p["bot"])
+			assert any(x["s_seat"] == seat and x["winner"] == d["winner"] for x in games) and len(lines) > len(games), (d, bot)
+		print(f"ok     {len(duels)} duels kept, with the choices of the bots")
 		if a.only != "boss":
 			assert re.search(r"searched=[1-9]", text), text
 			print("ok     the search works")
