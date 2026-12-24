@@ -1,4 +1,4 @@
-# Duels with 3 or 4 players (MASQPro Domain, and 2 or 3 players against a boss)
+# Duels with 3 or 4 players (MASQPro Domain, and 2 to 4 players against a boss)
 
 Every player for themselves, single duels, 8000 LP by default, only with a Domain banlist. The rules are in the
 core (MASQPro `docs/domain/multiplayer_stage2.md`); this page is what the server does and what a client must do.
@@ -27,7 +27,7 @@ refused with a text.
 With the duel flag `0x8000000000` (`DUEL_BOSS`) as well, the players are a team against a boss (docs/bots.md). Everything on this
 page applies, except:
 
-- `t0Count` = players + 1. The last position is for the boss, and only for the boss.
+- `t0Count` = players + 1, so 3 to 5. The last position is for the boss, and only for the boss.
 - The server sets the rules: current rules, 8000 LP, 5 cards, 1 draw, single duel, decks are checked, cards of the OCG and TCG, any
   ban list except those of Domain and Genesys (with another one, both flags are cleared).
 - The order of the players is drawn, but the boss always has the second seat. In the core it has a turn after each player, and
@@ -36,7 +36,8 @@ page applies, except:
 
 ## Messages
 
-Player numbers in core messages are seats, in turn order 0, 1, 6, 7 (3 players: 0, 1, 6).
+Player numbers in core messages are seats, in turn order 0, 1, 6, 7 (3 players: 0, 1, 6). With 4 players
+against a boss there is a fifth seat, 8, and `MSG_FIELD_DISABLED` has 16 more bits for it.
 
 - `MSG_START`: `[viewer's seat, 0xF0 for spectators][count]`, then for each player in turn order
   `[seat u8][position in the room u8][LP u32][deck u16][extra u16]`. In a replay the position is the place in its list

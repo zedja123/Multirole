@@ -11,7 +11,8 @@ TimerAggregator::TimerAggregator(Instance& room) :
 	room(room),
 	strand(room.Strand()),
 	timers({AsioTimer(strand.context()), AsioTimer(strand.context()),
-		AsioTimer(strand.context()), AsioTimer(strand.context())})
+		AsioTimer(strand.context()), AsioTimer(strand.context()),
+		AsioTimer(strand.context())})
 {}
 
 void TimerAggregator::Cancel(uint8_t team)

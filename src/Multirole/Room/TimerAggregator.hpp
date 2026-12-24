@@ -34,7 +34,7 @@ public:
 private:
 	Instance& room;
 	boost::asio::io_context::strand& strand;
-	std::array<AsioTimer, 4U> timers;
+	std::array<AsioTimer, 5U> timers;
 };
 
 } // Ignis::Multirole::Room

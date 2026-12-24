@@ -323,7 +323,7 @@ class Replay:
 			o.team2 = Player(self.lp * (players - 1), self.hand, self.draw) if self.duel_flags & DUEL_BOSS else team
 			if players == 2:
 				return two(out, opts)
-			return mine(out, opts, C.byref(MultiplayerOptions(players, team, team)))
+			return mine(out, opts, C.byref(MultiplayerOptions(players, team, team, team)))
 		lib.OCG_CreateMultiplayerDuel = create
 		try:
 			d = SeatDuel(players, flags=self.duel_flags, lp=self.lp)
@@ -470,9 +470,10 @@ class Game:
 			self.plan.pop(n)(self, c)
 			if c in self.gone or c in self.silent:
 				return
-		if self.prompts > self.max:  # enough: everybody else leaves
+		if self.prompts > self.max:  # enough: everybody else leaves, or the whole team against a boss
+			boss = self.players > len(self.duelists)
 			for x in self.duelists:
-				if x is not c and x not in self.gone:
+				if (x is not c or boss) and x not in self.gone:
 					self.surrender(x)
 			return
 		m = self.setup.seats.decode(body[0], body[1:])

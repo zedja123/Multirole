@@ -99,10 +99,10 @@ struct HostInfo
 
 	// Domain with 3-4 players (MASQPro): every player for themselves. t0Count
 	// is the number of players, t1Count is 0, and the position of a player in
-	// the room goes from 0 to 3.
+	// the room goes from 0 to 3 (to 4 against a boss).
 	static constexpr uint64_t DUEL_MULTIPLAYER = 0x4000000000U;
 
-	// With DUEL_MULTIPLAYER: a team of 2 or 3 players against a boss, who is
+	// With DUEL_MULTIPLAYER: a team of 2 to 4 players against a boss, who is
 	// in the last position of the room and in the second seat (BOSS_SEAT).
 	static constexpr uint64_t DUEL_BOSS = 0x8000000000U;
 	static constexpr uint8_t BOSS_SEAT = 1U;

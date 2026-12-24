@@ -105,7 +105,7 @@ def duel(seed, masqpro):
 	sys.path[:0] = [f"{masqpro}/tests/boss", f"{masqpro}/tests/domain"]
 	import team_test as team
 	from seats import LOC, PROMPTS, RandomPolicy, decode
-	players = 2 + seed % 2
+	players = 2 + seed % 3
 	names = {v: k for k, v in LOC.items()}
 	boss = team.boss
 	d = team.with_skill(players, seed, 4000, decks=lambda r: (r.sample(boss.ALL_MAIN, 40), r.sample(boss.ALL_EXTRA, 15)))

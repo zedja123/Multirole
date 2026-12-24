@@ -16,7 +16,7 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 	if(banlist == nullptr)
 		hi.banlistHash = 0U;
 	const bool multiplayer = hi.IsMultiplayer();
-	const auto players = std::clamp(hi.t0Count, 3, 4);
+	const auto players = std::clamp(hi.t0Count, 3, hi.IsTeamAgainstBoss() ? 5 : 4);
 	const bool team = hi.IsTeamAgainstBoss() && banlist != nullptr &&
 		!banlist->IsDomain() && !banlist->IsGenesys();
 	hi.t0Count = std::clamp(hi.t0Count, 1, 3);
@@ -101,7 +101,7 @@ bool FixRoomOptions(YGOPro::HostInfo& hi, const YGOPro::Banlist* banlist, const 
 				hi.t0Count = hi.t1Count = 1;
 		}
 	}
-	// 2 or 3 players against a boss: the rules that suit a boss, whatever the
+	// 2 to 4 players against a boss: the rules that suit a boss, whatever the
 	// host picked, with any other banlist.
 	if(team)
 	{
