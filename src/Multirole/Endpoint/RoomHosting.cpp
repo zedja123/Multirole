@@ -1,6 +1,8 @@
 #include "RoomHosting.hpp"
 
+#include <boost/asio/post.hpp>
 #include <boost/asio/read.hpp>
+#include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 
 #include "Pass.hpp"
@@ -362,7 +364,7 @@ RoomHosting::RoomHosting(boost::asio::io_context& ioCtx, Service& svc, Lobby& lo
 	ioCtx(ioCtx),
 	svc(svc),
 	lobby(lobby),
-	acceptor(ioCtx, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v6(), port))
+	acceptor(boost::asio::make_strand(ioCtx), boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v6(), port))
 {
 	Workaround::SetCloseOnExec(acceptor.native_handle());
 	acceptor.set_option(boost::asio::socket_base::keep_alive(true));
@@ -377,14 +379,19 @@ void RoomHosting::UsePasses(std::string key, bool required) noexcept
 
 void RoomHosting::Stop() noexcept
 {
-	acceptor.close();
+	// On its strand: closed while another thread accepts, it crashes the server.
+	boost::asio::post(acceptor.get_executor(), [this]()
+	{
+		boost::system::error_code ignore;
+		acceptor.close(ignore);
+	});
 }
 
 // private
 
 void RoomHosting::DoAccept()
 {
-	acceptor.async_accept(
+	acceptor.async_accept(ioCtx,
 	[this](const boost::system::error_code& ec, boost::asio::ip::tcp::socket socket)
 	{
 		if(!acceptor.is_open())

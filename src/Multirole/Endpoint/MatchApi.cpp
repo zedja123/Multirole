@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/core/tcp_stream.hpp>
@@ -168,7 +169,7 @@ private:
 		{
 			if(ec)
 				return;
-			if(response.keep_alive() && api.acceptor.is_open())
+			if(response.keep_alive() && !api.stopping)
 				DoRead();
 			else
 				stream.socket().shutdown(boost::asio::ip::tcp::socket::shutdown_send, ec);
@@ -229,7 +230,8 @@ MatchApi::MatchApi(
 	reports(reports),
 	authorization("Bearer " + std::move(key)),
 	boot(RandomBoot()),
-	acceptor(ioCtx, boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(address), port))
+	stopping(false),
+	acceptor(boost::asio::make_strand(ioCtx), boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(address), port))
 {
 	Workaround::SetCloseOnExec(acceptor.native_handle());
 	DoAccept();
@@ -237,8 +239,13 @@ MatchApi::MatchApi(
 
 void MatchApi::Stop() noexcept
 {
-	boost::system::error_code ignore;
-	acceptor.close(ignore);
+	stopping = true;
+	// On its strand: closed while another thread accepts, it crashes the server.
+	boost::asio::post(acceptor.get_executor(), [this]()
+	{
+		boost::system::error_code ignore;
+		acceptor.close(ignore);
+	});
 }
 
 // private

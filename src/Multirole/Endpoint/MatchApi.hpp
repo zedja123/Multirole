@@ -1,5 +1,6 @@
 #ifndef ENDPOINT_MATCHAPI_HPP
 #define ENDPOINT_MATCHAPI_HPP
+#include <atomic>
 #include <string>
 #include <string_view>
 
@@ -42,7 +43,8 @@ private:
 	MatchReports& reports;
 	const std::string authorization; // Expected value of the header.
 	const std::string boot; // Different each time that the server starts.
-	boost::asio::ip::tcp::acceptor acceptor;
+	std::atomic_bool stopping;
+	boost::asio::ip::tcp::acceptor acceptor; // Has a strand of its own.
 
 	void DoAccept();
 

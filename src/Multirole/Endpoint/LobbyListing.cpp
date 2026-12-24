@@ -1,5 +1,7 @@
 #include "LobbyListing.hpp"
 
+#include <boost/asio/post.hpp>
+#include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/json.hpp>
 #include <fmt/format.h> // fmt::to_string
@@ -64,8 +66,9 @@ LobbyListing::LobbyListing(
 	unsigned short port,
 	Lobby& lobby)
 	:
-	acceptor(ioCtx, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v6(), port)),
-	serializeTimer(ioCtx),
+	ioCtx(ioCtx),
+	acceptor(boost::asio::make_strand(ioCtx), boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v6(), port)),
+	serializeTimer(acceptor.get_executor()),
 	lobby(lobby),
 	serialized(std::make_shared<std::string>())
 {
@@ -79,8 +82,13 @@ LobbyListing::~LobbyListing() = default;
 
 void LobbyListing::Stop()
 {
-	acceptor.close();
-	serializeTimer.cancel();
+	// On its strand: closed while another thread accepts, it crashes the server.
+	boost::asio::post(acceptor.get_executor(), [this]()
+	{
+		boost::system::error_code ignore;
+		acceptor.close(ignore);
+		serializeTimer.cancel();
+	});
 }
 
 // private
@@ -90,7 +98,7 @@ void LobbyListing::DoSerialize()
 	serializeTimer.expires_after(std::chrono::seconds(2));
 	serializeTimer.async_wait([this](boost::system::error_code ec)
 	{
-		if(ec)
+		if(ec || !acceptor.is_open())
 			return;
 		boost::json::monotonic_resource mr;
 		boost::json::object j(&mr);
@@ -154,7 +162,7 @@ void LobbyListing::DoSerialize()
 
 void LobbyListing::DoAccept()
 {
-	acceptor.async_accept(
+	acceptor.async_accept(ioCtx,
 	[this](const boost::system::error_code& ec, boost::asio::ip::tcp::socket socket)
 	{
 		if(!acceptor.is_open())
