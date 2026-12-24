@@ -11,7 +11,8 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 to 4 players.
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
   other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
-  without the search if that fails.
+  without the search if that fails. The bot keeps the Xyz Materials in mind, which our server does not list again after each change, and
+  the engine of the search puts them in the order of the real duel.
 - `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
   (`--deck-refills`).
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
@@ -30,8 +31,11 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
 With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
-A boss plays without the search, because the search does not know its rules. In a duel in which a bot's picture of the hidden cards can't agree with what happened, the policy plays alone. The log says after each duel how many
-moves were searched (`searched`) and how often that picture failed (`det_skip`).
+A boss plays without the search, because the search does not know its rules.
+
+The search repeats the duel in a second engine, which has the official cards only. If it can't come to the same position, the policy plays
+alone: so it is after most effects of custom cards, whoever plays them. The log says after each duel how many moves were searched
+(`searched`), how often the search failed (`det_skip`) and the most frequent reasons.
 
 An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything
 to do, and after 3 hours.

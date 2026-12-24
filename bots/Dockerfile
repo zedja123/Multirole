@@ -8,7 +8,8 @@ ARG DECKLIGHT=4836feb
 ARG REFILLS=6ea2e2887a6bf4a7077bddaf92772a88ad9a2597
 ARG REPOSITORY=https://github.com/zedja123/decklight
 RUN git clone -q "$REPOSITORY" /src && cd /src && git checkout -q "$DECKLIGHT" && \
-	git submodule update -q --init --depth 1 third_party/ygopro-core
+	git submodule update -q --init --depth 1 third_party/ygopro-core third_party/ygopro-core-rust && \
+	apt-get update -q && apt-get install -qy --no-install-recommends cmake
 WORKDIR /src
 RUN bash scripts/release/fetch_release.sh && bash scripts/dev/patch_core.sh
 COPY decklight.patch /
@@ -17,8 +18,11 @@ RUN git fetch -q origin "$REFILLS" && \
 		rust/crates/decklight-tools/src/bin/product_join.rs | git apply && \
 	git apply /decklight.patch && cd rust && \
 	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
+# The second engine, in which the search repeats the duel, because the patch changes it too. 7 minutes with 4 processors and 16 GB.
+RUN bash scripts/dev/fetch_highs.sh && \
+	FULL=1 OUT_DIR=/core CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_BELIEF_DEBUG=0 bash scripts/dev/build_rust_core.sh
 RUN mkdir -p /decklight/nets && cd /decklight && \
-	cp /src/rust/target/release/product_join /src/build/rust/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \
+	cp /src/rust/target/release/product_join /core/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \
 	strip product_join *.so && echo "$DECKLIGHT $REFILLS" >VERSION && \
 	cp /src/config/wsp/s1_lookup.json /src/LICENSE /src/NOTICE ./ && \
 	cp -r /src/third_party/tsoj-belief/lua_fixes lua_fixes && \

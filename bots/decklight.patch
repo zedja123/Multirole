@@ -1,3 +1,60 @@
+diff --git a/rust/crates/decklight-core/src/query.rs b/rust/crates/decklight-core/src/query.rs
+index 27acd8e..820ddc7 100644
+--- a/rust/crates/decklight-core/src/query.rs
++++ b/rust/crates/decklight-core/src/query.rs
+@@ -252,12 +252,12 @@ pub fn parse_location(buf: &[u8], controller: u32, location: u32) -> Result<Vec<
+     Ok(out)
+ }
+ 
+-/// Whether the one `get_infos` record starting at `pos` carries `QUERY_OWNER` (`MSG_UPDATE_CARD`).
+-pub fn record_has_owner(buf: &[u8], mut pos: usize) -> bool {
++/// Whether the one `get_infos` record starting at `pos` carries `query` (`MSG_UPDATE_CARD`).
++pub fn record_has(buf: &[u8], mut pos: usize, query: u32) -> bool {
+     loop {
+         let (Ok(size), Ok(flag)) = (u16_at(buf, pos), u32_at(buf, pos + 2)) else { return false };
+         pos += 2 + size as usize;
+-        if flag == C::QUERY_OWNER {
++        if flag == query {
+             return true;
+         }
+         if flag == C::QUERY_END || size == 0 {
+@@ -266,8 +266,13 @@ pub fn record_has_owner(buf: &[u8], mut pos: usize) -> bool {
+     }
+ }
+ 
+-/// Whether a QueryLocation buffer's records carry `QUERY_OWNER` (our hosts send it; Project Ignis rooms do not).
+-pub fn location_has_owner(buf: &[u8]) -> bool {
++/// `record_has` for `QUERY_OWNER`.
++pub fn record_has_owner(buf: &[u8], pos: usize) -> bool {
++    record_has(buf, pos, C::QUERY_OWNER)
++}
++
++/// Whether a QueryLocation buffer's records carry `query`.
++pub fn location_has(buf: &[u8], query: u32) -> bool {
+     let mut pos = 4usize;
+     while pos + 2 <= buf.len() {
+         let Ok(size) = u16_at(buf, pos) else { return false };
+@@ -278,7 +283,7 @@ pub fn location_has_owner(buf: &[u8]) -> bool {
+         loop {
+             let (Ok(size), Ok(flag)) = (u16_at(buf, pos), u32_at(buf, pos + 2)) else { return false };
+             pos += 2 + size as usize;
+-            if flag == C::QUERY_OWNER {
++            if flag == query {
+                 return true;
+             }
+             if flag == C::QUERY_END || size == 0 {
+@@ -289,6 +294,11 @@ pub fn location_has_owner(buf: &[u8]) -> bool {
+     false
+ }
+ 
++/// `location_has` for `QUERY_OWNER` (our hosts send it; Project Ignis rooms do not).
++pub fn location_has_owner(buf: &[u8]) -> bool {
++    location_has(buf, C::QUERY_OWNER)
++}
++
+ /// The chain section at the end of a QueryField buffer.
+ pub fn parse_chain(buf: &[u8]) -> Result<Vec<ChainLink>, String> {
+     let mut pos = 4usize; // duel options
 diff --git a/rust/crates/decklight-edopro/src/client.rs b/rust/crates/decklight-edopro/src/client.rs
 index c497920..5189da7 100644
 --- a/rust/crates/decklight-edopro/src/client.rs
@@ -233,41 +290,302 @@ index 77c8519..702c14b 100644
          rules: None,
          duel_winner: None,
 diff --git a/rust/crates/decklight-view/src/stream.rs b/rust/crates/decklight-view/src/stream.rs
-index 22c726d..b60e0b5 100644
+index 22c726d..0657ea0 100644
 --- a/rust/crates/decklight-view/src/stream.rs
 +++ b/rust/crates/decklight-view/src/stream.rs
-@@ -472,6 +472,18 @@ fn fill_db_scales(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc:
+@@ -472,6 +472,22 @@ fn fill_db_scales(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc:
      }
  }
  
-+/// A monster that was an Equip Card is a monster again when it leaves the field. The server asks for its values as soon
-+/// as it moved, before the core ends the effect that changed its type.
-+fn end_equip(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc: u32) {
-+    if loc & (C::LOCATION_MZONE | C::LOCATION_SZONE) != 0 || card.type_ & C::TYPE_EQUIP == 0 || !cards_db.contains_key(&card.code) {
++/// A card that leaves the field loses what effects made of it there: an Equip Card is a monster again, and a monster
++/// treated as a Tuner is none. The server asks for its values as soon as it moved, before the core ends those effects.
++fn end_field_type(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc: u32) {
++    if loc & (C::LOCATION_MZONE | C::LOCATION_SZONE) != 0 {
 +        return;
 +    }
-+    let d = deck_card_state(card.code, cards_db, card.controller, card.sequence as i64);
-+    card.type_ = d.type_;
-+    card.link = d.link;
-+    card.link_marker = d.link_marker;
++    let Some(d) = cards_db.get(&card.code) else { return };
++    if card.type_ & C::TYPE_EQUIP & !d.type_ != 0 {
++        let d = deck_card_state(card.code, cards_db, card.controller, card.sequence as i64);
++        card.type_ = d.type_;
++        card.link = d.link;
++        card.link_marker = d.link_marker;
++    }
++    card.type_ &= !(C::TYPE_TUNER & !d.type_);
 +}
 +
  /// Fill a card known only by code with its card-DB stats (identity fields untouched).
  fn fill_stats(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, force: bool) {
      if card.code == 0 || (card.type_ != 0 && !force) {
-@@ -969,6 +981,7 @@ impl<'a> StreamState<'a> {
+@@ -961,6 +977,16 @@ impl<'a> StreamState<'a> {
+             _ => Vec::new(),
+         };
+         let carry_owner = !Q::location_has_owner(&raw[3.min(raw.len())..]);
++        // Those servers do not query the Xyz Materials either: MSG_MOVE alone names them, so a refresh keeps them.
++        let carry_overlay = !Q::location_has(&raw[3.min(raw.len())..], C::QUERY_OVERLAY_CARD);
++        let mut overlays: Vec<Vec<u32>> = match (self.slots.get_mut(&(player, loc)), self.lists.get_mut(&(player, loc))) {
++            _ if !carry_overlay => Vec::new(),
++            (Some(slot), _) => {
++                slot.iter_mut().map(|c| c.as_mut().map(|c| std::mem::take(&mut c.overlay)).unwrap_or_default()).collect()
++            }
++            (None, Some(list)) => list.iter_mut().map(|c| std::mem::take(&mut c.overlay)).collect(),
++            _ => Vec::new(),
++        };
+         let mut k = 0usize; // (a list's rows are its non-empty records, in order)
+         for (i, c) in cards.iter_mut().enumerate() {
+             let Some(c) = c.as_mut() else { continue };
+@@ -969,6 +995,7 @@ impl<'a> StreamState<'a> {
                  c.link = d.link;
                  c.link_marker = d.link_marker;
              }
-+            end_equip(self.cards_db, c, loc);
++            end_field_type(self.cards_db, c, loc);
              fill_db_scales(self.cards_db, c, loc);
              let j = if self.slots.contains_key(&(player, loc)) { i } else { k };
              if let Some(Some((code, owner))) = before.get(j)
-@@ -1037,6 +1050,7 @@ impl<'a> StreamState<'a> {
+@@ -978,6 +1005,11 @@ impl<'a> StreamState<'a> {
+             {
+                 c.owner = *owner;
+             }
++            if let Some(o) = overlays.get_mut(j)
++                && (self.slots.contains_key(&(player, loc)) || matches!(before.get(j), Some(Some((code, _))) if *code == c.code))
++            {
++                c.overlay = std::mem::take(o);
++            }
+             k += 1;
+         }
+         if let Some(slot) = self.slots.get_mut(&(player, loc)) {
+@@ -1037,20 +1069,17 @@ impl<'a> StreamState<'a> {
              ..Default::default()
          };
          Q::parse_card(&raw[4.min(raw.len())..], 0, &mut card)?;
-+        end_equip(self.cards_db, &mut card, loc);
++        end_field_type(self.cards_db, &mut card, loc);
          fill_db_scales(self.cards_db, &mut card, loc);
-         if !Q::record_has_owner(&raw[4.min(raw.len())..], 0) {
+-        if !Q::record_has_owner(&raw[4.min(raw.len())..], 0) {
++        let record = &raw[4.min(raw.len())..];
++        if let Some(p) = self.entry_at(player, loc, seq) {
              // (no QUERY_OWNER, as `update_data`: the same card at that place keeps the owner this seat knows)
+-            let prev = match (self.slots.get(&(player, loc)), self.lists.get(&(player, loc))) {
+-                (Some(slot), _) => slot.get(seq as usize).and_then(|c| c.as_ref()),
+-                (None, Some(list)) => list.get(seq as usize),
+-                _ => None,
+-            };
+-            if let Some(p) = prev
+-                && p.code == card.code
+-                && card.code != 0
+-            {
++            if p.code == card.code && card.code != 0 && !Q::record_has_owner(record, 0) {
+                 card.owner = p.owner;
+             }
++            if (p.code == card.code || self.slots.contains_key(&(player, loc))) && !Q::record_has(record, 0, C::QUERY_OVERLAY_CARD) {
++                card.overlay = p.overlay.clone();
++            }
+         }
+         if let Some(slot) = self.slots.get_mut(&(player, loc)) {
+             while slot.len() <= seq as usize {
+@@ -2008,6 +2037,55 @@ mod tests {
+         assert_eq!(st.query_location(0, C::LOCATION_DECK).len(), 2);
+     }
+ 
++    #[test]
++    fn a_refresh_without_materials_keeps_them() {
++        // Project Ignis servers do not query QUERY_OVERLAY_CARD: MSG_MOVE alone tells the materials.
++        fn mv(code: u32, from: (u32, u32, u32), to: (u32, u32, u32)) -> Vec<u8> {
++            let mut raw = vec![C::MSG_MOVE as u8];
++            raw.extend(code.to_le_bytes());
++            for (loc, seq, pos) in [from, to] {
++                raw.extend([0u8, loc as u8]);
++                raw.extend(seq.to_le_bytes());
++                raw.extend(pos.to_le_bytes());
++            }
++            raw.extend(0u32.to_le_bytes());
++            raw
++        }
++        fn record(overlay: Option<u32>) -> Vec<u8> {
++            let mut out = Vec::new();
++            let mut one = |flag: u32, payload: &[u8]| {
++                out.extend((payload.len() as u16 + 4).to_le_bytes());
++                out.extend(flag.to_le_bytes());
++                out.extend(payload);
++            };
++            one(C::QUERY_CODE, &50u32.to_le_bytes());
++            if let Some(code) = overlay {
++                one(C::QUERY_OVERLAY_CARD, &[1u32.to_le_bytes(), code.to_le_bytes()].concat());
++            }
++            one(C::QUERY_END, &[]);
++            out
++        }
++        fn zone(overlay: Option<u32>) -> Vec<u8> {
++            let body = [record(overlay), vec![0u8; 12]].concat();
++            [&[C::MSG_UPDATE_DATA as u8, 0, C::LOCATION_MZONE as u8][..], &(body.len() as u32).to_le_bytes(), &body].concat()
++        }
++        let mut st = state();
++        let mzone = C::LOCATION_MZONE;
++        st.feed(&mv(50, (0, 0, 0), (mzone, 0, C::POS_FACEUP_ATTACK))).unwrap();
++        st.feed(&mv(60, (0, 0, 0), (mzone | C::LOCATION_OVERLAY, 0, 0))).unwrap();
++        st.feed(&mv(61, (0, 0, 0), (mzone | C::LOCATION_OVERLAY, 0, 1))).unwrap();
++        let materials = |st: &StreamState| st.query_location(0, C::LOCATION_MZONE)[0].as_ref().unwrap().overlay.clone();
++        assert_eq!(materials(&st), [60, 61]);
++        st.feed(&zone(None)).unwrap();
++        assert_eq!(materials(&st), [60, 61]);
++        let card = [&[C::MSG_UPDATE_CARD as u8, 0, mzone as u8, 0][..], &record(None)].concat();
++        st.feed(&card).unwrap();
++        assert_eq!(materials(&st), [60, 61]);
++        // A server that sends them is believed.
++        st.feed(&zone(Some(61))).unwrap();
++        assert_eq!(materials(&st), [61]);
++    }
++
+     #[test]
+     fn history_rows_are_14_ints_with_actor_and_public() {
+         let mut st = state();
+diff --git a/third_party/tsoj-belief/bot/belief/replay/step.rs b/third_party/tsoj-belief/bot/belief/replay/step.rs
+index 9ce512b..726bb1c 100644
+--- a/third_party/tsoj-belief/bot/belief/replay/step.rs
++++ b/third_party/tsoj-belief/bot/belief/replay/step.rs
+@@ -159,7 +159,11 @@ pub fn same_observed(std_core: bool, viewer: u32, item: &ObsItem, got: &Msg) ->
+             let side = |a: &ygo_arbiter::messages::Loc, b: &ygo_arbiter::messages::Loc| -> bool {
+                 a.con == b.con && a.loc == b.loc && a.seq == b.seq && (a.pos == b.pos || a.loc & 0x80 != 0)
+             };
+-            code == c2 && reason == r2 && (from.loc | to.loc) & 0x80 != 0 && side(from, f2) && side(to, t2)
++            // (a card shown in the hand goes back to the Deck face down in the standard core, while
++            // this one still shows it: the seat saw it when it was shown)
++            let covered = *code == 0 && hidden_pile(from.loc) && hidden_pile(to.loc);
++            let attached = code == c2 && (from.loc | to.loc) & 0x80 != 0;
++            (attached || covered) && reason == r2 && side(from, f2) && side(to, t2)
+         }
+         (Msg::ConfirmCards { player, .. }, Msg::ConfirmCards { player: rp, cards }) if player != rp => {
+             // (the two cores address a set confirmation differently; compare what the observed
+@@ -181,6 +185,44 @@ pub fn card_codes(duel: &RDuel) -> HashMap<u32, u32> {
+     duel.all_cards().into_iter().filter(|e| e[3] == 0 && e[5] != 0).map(|e| (e[5], e[4])).collect()
+ }
+ 
++/// The Xyz materials one step attached, as the stream numbered them: `(holder's player, location, sequence)` and
++/// `(index, code)`. The holder is followed to the zone it is Summoned to.
++#[derive(Default)]
++pub struct Attached(Vec<((u32, u32, u32), Vec<(u32, u32)>)>);
++
++impl Attached {
++    pub fn note(&mut self, m: &Msg) {
++        let Msg::Move { code, from, to, .. } = m else { return };
++        if to.loc & 0x80 != 0 {
++            let at = (to.con, to.loc & 0x7f, to.seq);
++            let k = self.0.iter().position(|h| h.0 == at).unwrap_or_else(|| {
++                self.0.push((at, Vec::new()));
++                self.0.len() - 1
++            });
++            self.0[k].1.push((to.pos, *code));
++        } else if let Some(h) = self.0.iter_mut().find(|h| h.0 == (from.con, from.loc, from.seq)) {
++            h.0 = (to.con, to.loc, to.seq);
++        }
++    }
++
++    /// Gives this core's materials the stream's order (the standard core attaches them in card-id order).
++    pub fn arrange(self, duel: &mut RDuel) {
++        for ((con, loc, seq), indexed) in self.0 {
++            duel.arrange_overlay(con, loc, seq, move |have| {
++                let mut rest = have.to_vec();
++                let mut slots: Vec<Option<u32>> = vec![None; have.len()];
++                for &(i, code) in &indexed {
++                    if let (Some(slot), Some(k)) = (slots.get_mut(i as usize), rest.iter().position(|&c| c == code)) {
++                        *slot = Some(rest.remove(k));
++                    }
++                }
++                let mut rest = rest.into_iter();
++                slots.into_iter().filter_map(|c| c.or_else(|| rest.next())).collect()
++            });
++        }
++    }
++}
++
+ impl BeliefReplay {
+     pub fn loc_map(&self, duel: &RDuel) -> LocMap {
+         LocMap::new(&duel.all_cards(), &duel.shuffle_plan)
+@@ -220,10 +262,12 @@ impl BeliefReplay {
+         if g == 0 {
+             return false;
+         }
++        // (a material's own hint, as "this effect ended", stands before its move: it goes where that move goes)
++        let attach = |m: &Msg| self.std_core && matches!(m, Msg::Move { to, .. } if to.loc & 0x80 != 0);
+         let mut j = self.pos;
+         while j < self.items.len() {
+             let ObsItem::Msg(m) = &self.items[j] else { break };
+-            if group(m) != g {
++            if group(m) != g && !(g == 1 && attach(m)) {
+                 break;
+             }
+             if same_observed(self.std_core, self.viewer, &self.items[j], o) {
+@@ -284,6 +328,10 @@ impl BeliefReplay {
+         let mut j = self.pos;
+         while j < self.items.len().min(self.pos + 16) {
+             let ObsItem::Msg(m) = &self.items[j] else { break };
++            if matches!(m, Msg::CardHint { .. } | Msg::PlayerHint { .. }) {
++                j += 1;
++                continue;
++            }
+             let Msg::Move { to: t2, reason: r2, .. } = m else { break };
+             if r2 != reason || t2.con != to.con || t2.loc != to.loc || t2.seq != to.seq {
+                 break;
+@@ -598,6 +646,7 @@ impl BeliefReplay {
+             // (a group operation's run of moves inside a hidden pile: its arrangement after the run,
+             // taken from the stream -- the two cores send those moves in different orders)
+             let mut runs: Vec<PileRun> = if self.std_core && self.depth == 0 { self.pending_runs(duel) } else { Vec::new() };
++            let mut attached = Attached::default();
+             let status = duel.process();
+             if self.on_process_active() {
+                 self.on_process(duel);
+@@ -780,6 +829,11 @@ impl BeliefReplay {
+                 {
+                     r.done[k] = true;
+                 }
++                if let ObsItem::Msg(m) = &self.items[self.pos]
++                    && self.std_core
++                {
++                    attached.note(m);
++                }
+                 self.advance()?;
+                 if let Msg::Win { .. } = o {
+                     check_forced(self, &msgs)?;
+@@ -793,6 +847,7 @@ impl BeliefReplay {
+                     return Ok(());
+                 }
+             }
++            attached.arrange(duel);
+             // (the arrangement the stream showed for the pile, which this core's own order differs in)
+             for mut r in runs {
+                 r.finish();
+diff --git a/third_party/tsoj-belief/bot/rduel.rs b/third_party/tsoj-belief/bot/rduel.rs
+index 83ce851..c27ddd1 100644
+--- a/third_party/tsoj-belief/bot/rduel.rs
++++ b/third_party/tsoj-belief/bot/rduel.rs
+@@ -206,6 +206,32 @@ impl RDuel {
+         let codes = codes.to_vec();
+         self.d.outside_change(move |d| d.ext_set_location_order(player as u8, location, &codes))
+     }
++    /// Gives the Xyz materials of a card in a zone, or in the Extra Deck, the order that `order` makes of their codes.
++    pub fn arrange_overlay(&mut self, player: u32, location: u32, sequence: u32, order: impl Fn(&[u32]) -> Vec<u32> + Send + Sync + 'static) {
++        self.d.outside_change(move |d| {
++            let (Some(side), i) = (d.player.get(player as usize), sequence as usize) else { return };
++            let holder = match location {
++                LOCATION_MZONE => side.list_mzone.get(i).copied().flatten(),
++                LOCATION_EXTRA => side.list_extra.get(i).copied(),
++                _ => None,
++            };
++            let Some(holder) = holder else { return };
++            let mut left = d.card(holder).xyz_materials.clone();
++            let have: Vec<u32> = left.iter().map(|&m| d.card(m).data.code).collect();
++            let mut arranged = Vec::with_capacity(left.len());
++            for code in order(&have) {
++                let Some(k) = left.iter().position(|&m| d.card(m).data.code == code) else { return };
++                arranged.push(left.remove(k));
++            }
++            if !left.is_empty() {
++                return;
++            }
++            for (k, &m) in arranged.iter().enumerate() {
++                d.card_mut(m).current.sequence = k as u32;
++            }
++            d.card_mut(holder).xyz_materials = arranged;
++        });
++    }
+     pub fn set_location_order_by_id(&mut self, player: u32, location: u32, ids: &[u32]) -> bool {
+         let ids = ids.to_vec();
+         self.d.outside_change(move |d| d.ext_set_location_order_by_id(player as u8, location, &ids))

@@ -4,6 +4,7 @@
   GET /bots    {"bots": [{"id", "name", "boss", "main", "side"}], "spares": [codes]}
   POST /play   {"bot", "name", "room", "ticket", "owner", "main", "side"}   503 if too many bots play
 """
+import collections
 import hashlib
 import json
 import os
@@ -135,7 +136,8 @@ class Game:
 						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
 						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
-						                  "YGO_RS_CDB_DIR": str(CARDS / "databases"), "YGO_ROOT": f"{folder}/root"})
+						                  "YGO_RS_CDB_DIR": str(CARDS / "databases"), "YGO_ROOT": f"{folder}/root",
+						                  "DL_OBS_DIFF": "1"})  # It says why a search failed.
 				joined, end = threading.Event(), []
 				reader = threading.Thread(target=self.read, args=(joined, end), daemon=True)
 				reader.start()
@@ -162,16 +164,22 @@ class Game:
 			self.stop()
 
 	def read(self, joined, end):
+		failures = collections.Counter()  # Why its picture of the duel did not agree with what happened.
 		for line in self.process.stdout:
 			if line.startswith("product_join: joining"):
 				joined.set()
 			elif any(x in line for x in ("cannot write imported record", "cannot import the replay", "server closed the connection")):
 				pass  # Its record of the duel is thrown away anyway, and players leave and remove bots.
+			elif line.startswith(("product_join: adopt refused", "product_join: obs_mismatch")):
+				failures[line.strip().partition(": ")[2][:300]] += 1
 			elif "ALERT" in line or "panicked" in line:
 				log(self.id, line.strip()[:500])
 			elif line.startswith("product_join: game "):
 				counts = re.findall(r"\b(turns \d+|(?:decisions|searched|det_skip|clock_fallbacks)=\d+)", line)
 				log(self.id, "duel over:", *counts)
+				for why, n in failures.most_common(3):
+					log(self.id, f"{n} times without a search:", why)
+				failures.clear()
 			elif line.startswith("product_join: client exit"):
 				end.append(line.strip().partition(" (")[2].rstrip(")"))
 		joined.set()
