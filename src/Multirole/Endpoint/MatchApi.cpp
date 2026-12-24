@@ -348,6 +348,13 @@ boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::jso
 		for(const auto& deck : request.at("decks").as_array())
 		{
 			auto& fitted = decks.emplace_back(nullptr);
+			if(Flag(deck.as_object(), "boss", false))
+			{
+				// A boss plays its own deck or none.
+				if(room->SuitsBoss())
+					fitted = boost::json::object{{"main", deck.at("main")}, {"side", deck.at("side")}};
+				continue;
+			}
 			if(const auto d = room->FitDeck({Codes(deck.as_object(), "main"), Codes(deck.as_object(), "side")}, spares); d)
 				fitted = boost::json::object{{"main", boost::json::array(d->main.begin(), d->main.end())}, {"side", boost::json::array(d->side.begin(), d->side.end())}};
 		}
@@ -358,9 +365,12 @@ boost::json::object MatchApi::HandleRoom(std::string_view path, const boost::jso
 		std::string name(request.at("name").as_string());
 		std::string ticket(request.at("ticket").as_string());
 		CheckSeat(name, ticket);
+		const bool boss = Flag(request, "boss", false);
+		if(boss && !room->SuitsBoss())
+			Refuse(http::status::conflict, "no_bots_here");
 		if(room->Started() || room->DuelistNames().usedCount >= 2U)
 			Refuse(http::status::conflict, "room_full");
-		room->InviteBot(std::move(name), std::move(ticket));
+		room->InviteBot({std::move(name), boss}, std::move(ticket));
 		return {};
 	}
 	Refuse(http::status::not_found, "there is nothing here");

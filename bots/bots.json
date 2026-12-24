@@ -1,5 +1,6 @@
 {
 	"bots": [
+		{"id": "code-talker", "name": "Code Talker", "boss": true},
 		{"id": "blackwing", "name": "Blackwing"},
 		{"id": "blitzclique", "name": "Blitzclique"},
 		{"id": "blue-eyes", "name": "Blue-Eyes"},

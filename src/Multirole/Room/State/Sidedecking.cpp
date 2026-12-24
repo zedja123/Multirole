@@ -147,6 +147,8 @@ StateOpt Context::operator()(State::Sidedecking& s, const Event::UpdateDeck& e) 
 		if(s.sidedecked.size() == duelists.size())
 		{
 			SendToSpectators(MakeDuelStart());
+			if(HasBoss())
+				return StartBossDuel();
 			return State::ChoosingTurn{s.turnChooser};
 		}
 	}

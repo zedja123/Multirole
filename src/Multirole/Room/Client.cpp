@@ -19,7 +19,7 @@ Client::Client(
 	std::string name,
 	std::optional<Endpoint::Pass> account,
 	PosType position,
-	bool bot) noexcept
+	Kind kind) noexcept
 	:
 	lobby(lobby),
 	room(std::move(r)),
@@ -28,7 +28,7 @@ Client::Client(
 	ip(std::move(ip)),
 	name(std::move(name)),
 	account(std::move(account)),
-	bot(bot),
+	kind(kind),
 	connectionLost(false),
 	disconnecting(false),
 	position(position),
@@ -71,7 +71,12 @@ const std::optional<Endpoint::Pass>& Client::Account() const noexcept
 
 bool Client::IsBot() const noexcept
 {
-	return bot;
+	return kind != Kind::PERSON;
+}
+
+bool Client::IsBoss() const noexcept
+{
+	return kind == Kind::BOSS;
 }
 
 Client::PosType Client::Position() const noexcept
@@ -98,7 +103,7 @@ const YGOPro::Deck* Client::CurrentDeck() const noexcept
 
 void Client::MarkKicked() const noexcept
 {
-	if(!bot)
+	if(!IsBot())
 		room->AddKicked(ip);
 }
 

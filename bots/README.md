@@ -6,7 +6,8 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 
 - `play.py`: takes the requests of the accounts service, and starts one program for each bot. It needs no package.
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
-  that the ban list of a room takes out of a deck, so the decks do not have to follow every list.
+  that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
+  deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
 - `decklight.patch`: our changes to decklight. It ignores the messages of MASQPro for the animations of summons, accepts another duel
   after a single one, chooses rock, paper or scissors by chance, and goes on without the search if that fails.
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards

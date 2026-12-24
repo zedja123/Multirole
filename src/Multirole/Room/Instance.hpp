@@ -37,6 +37,12 @@ public:
 		std::string hostAccount{}; // Name in the pass of who creates it, if they have one.
 	};
 
+	struct BotInfo
+	{
+		std::string name;
+		bool boss;
+	};
+
 	// Ctor and registering.
 	Instance(CreateInfo& info) noexcept;
 
@@ -56,14 +62,18 @@ public:
 	// usual field.
 	bool SuitsBots() const noexcept;
 
+	// Whether a boss can play here (MASQPro): its deck and its rules need the
+	// usual duel with official cards and a ban list, see docs/bots.md.
+	bool SuitsBoss() const noexcept;
+
 	// See Context. Can be called from any thread.
 	std::optional<Context::FittedDeck> FitDeck(Context::FittedDeck deck, const std::vector<uint32_t>& spares) const noexcept;
 
 	// Lets a bot in, with the ticket as password. A new one replaces it.
-	void InviteBot(std::string name, std::string ticket) noexcept;
+	void InviteBot(BotInfo bot, std::string ticket) noexcept;
 
-	// Gives the name of the bot, once.
-	std::optional<std::string> TakeBotInvite(std::string_view ticket) noexcept;
+	// Gives the bot, once.
+	std::optional<BotInfo> TakeBotInvite(std::string_view ticket) noexcept;
 
 	// Keeps the room of a match open while its players come.
 	void Hold(std::chrono::seconds time) noexcept;
@@ -108,7 +118,7 @@ private:
 	std::set<std::string> kicked;
 	mutable std::mutex mKicked;
 
-	std::optional<std::pair<std::string, std::string>> botInvite; // Ticket and name.
+	std::optional<std::pair<std::string, BotInfo>> botInvite; // Ticket and bot.
 	std::mutex mBotInvite;
 };
 

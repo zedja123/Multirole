@@ -1,5 +1,7 @@
 #include "../Context.hpp"
 
+#include <algorithm>
+
 #include "../Match.hpp"
 #include "../TimerAggregator.hpp"
 #include "../../YGOPro/Constants.hpp"
@@ -52,6 +54,18 @@ StateVariant Context::StartDuel(bool team1GoesFirst) noexcept
 		return {uint8_t(0U), uint8_t(0U)};
 	};
 	return MakeDueling(DecidePlayerOrder());
+}
+
+bool Context::HasBoss() const noexcept
+{
+	return std::any_of(duelists.begin(), duelists.end(), [](const auto& kv){ return kv.second->IsBoss(); });
+}
+
+StateVariant Context::StartBossDuel() noexcept
+{
+	const auto it = duelists.find({uint8_t(0U), uint8_t(0U)});
+	lastTurnChooser = duelists.begin()->second;
+	return StartDuel(it != duelists.end() && it->second->IsBoss());
 }
 
 StateOpt Context::operator()(State::ChoosingTurn& /*unused*/, const Event::ConnectionLost& e) noexcept

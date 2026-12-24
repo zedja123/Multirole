@@ -2,7 +2,7 @@
 """Whole duels in rooms of a real server: a player signs in, hosts a room, asks the service for a bot (bots/), and plays
 against it. The player is the same program as the bot, behind a proxy that signs it in like the client does.
 
-  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 100]
+  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 100] [--only bots|boss]
 
 <DECKLIGHT> is the folder /decklight of the image of bots/, and <cards> the folder "sync" of a server that ran before.
 Needs node, and `npm ci` in service/.
@@ -10,7 +10,9 @@ Needs node, and `npm ci` in service/.
 import argparse
 import json
 import os
+import re
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -27,6 +29,7 @@ import service_test as st
 import sign_in_test as si
 
 BOTS = 18602
+DECKS = ROOT / "bots/decks"
 KICK, CREATE, CREATED = 0x24, 0x11, 0x11
 
 
@@ -49,10 +52,40 @@ def start_server(build, work, cards):
 	return process
 
 
+def read_list(text):
+	return {int(c): int(n) for c, n in re.findall(r"^(\d+) (\d)\b", text, re.M)}
+
+
+def list_hash(limits):
+	"""The hash of a ban list, as the clients calculate it."""
+	value = 0x7dfcee6a
+	for code, count in limits.items():
+		value ^= code << 18 ^ code >> 14 ^ code << 27 + count ^ code >> 5 - count
+	return value & 0xFFFFFFFF
+
+
+def legal_deck(name, limits, cards, path):
+	"""The deck of a bot with spares for what the list takes out. It ends with the Extra Deck."""
+	lines, spares = (ROOT / f"bots/decks/{name}.ydk").read_text().split(), json.loads((ROOT / "bots/bots.json").read_text())["spares"]
+	count, deck = {}, []
+	real = {code: alias or code for code, alias in sqlite3.connect(cards).execute("select id, alias from datas")}
+	of = lambda x: real.get(int(x), int(x))
+	fine = lambda x: count.setdefault(of(x), 0) < limits.get(of(x), 3)
+	for x in lines:
+		while x.isdigit() and not fine(x):
+			x = str(spares.pop(0))
+		if x.isdigit():
+			count[of(x)] += 1
+		deck.append(x)
+	path.write_text("\n".join(deck) + "\n")
+	return path
+
+
 class Host:
 	"""Hosts a room with a program that plays by itself."""
-	def __init__(self, name, deck, decklight, work, best_of=1, allowed=2):
-		self.name, self.best_of, self.allowed, self.room, self.names = name, best_of, allowed, None, []
+	def __init__(self, name, deck, decklight, work, best_of=1, allowed=2, banlist=0):
+		self.name, self.best_of, self.allowed, self.banlist, self.room, self.names = name, best_of, allowed, banlist, None, []
+		self.messages = []  # Of the duels: all from the server, but only the kind and what the tests look at.
 		door = socket.create_server(("127.0.0.1", 0))
 		threading.Thread(target=self.proxy, args=(door,), daemon=True).start()
 		self.out = work / f"host.{name}.{time.time_ns()}.log"
@@ -63,7 +96,7 @@ class Host:
 			(root / link).symlink_to(target)
 		self.process = subprocess.Popen(
 			[str(x) for x in (decklight / "product_join", "--create", "--rule", 3, "--host", "127.0.0.1", "--port", door.getsockname()[1], "--name", "typed",
-			                  "--deck", ROOT / f"bots/decks/{deck}.ydk", "--seed", 1, "--onnx", decklight / "nets/base",
+			                  "--deck", deck, "--seed", 1, "--onnx", decklight / "nets/base",
 			                  "--s1-table", decklight / "s1_lookup.json", "--opp-deck-prior", decklight / "prior", "--cdb-dir", sync / "databases",
 			                  "--scripts-dir", sync / "scripts", "--extra-dir", sync / "custom", "--stale-cards-ok", "--record-dir", work / "records",
 			                  "--no-stream-record", "--conf-skip", 0, "--timeout", 200)],
@@ -99,6 +132,7 @@ class Host:
 		if kind == mt.PLAYER_INFO:
 			body += b"PASS" + si.sign(self.name)
 		if kind == CREATE:
+			struct.pack_into("<I", body, 0, self.banlist)
 			body[4] = self.allowed
 			struct.pack_into("<i", body, 40, self.best_of)
 		return bytes(body)
@@ -108,6 +142,8 @@ class Host:
 			self.room = struct.unpack_from("<I", body)[0]
 		if kind == mt.S["ENTER"]:
 			self.names.append(body[:40].decode("utf-16-le").split("\0")[0])
+		if kind == mt.S["GAME"]:
+			self.messages.append(bytes(body[:60]))
 		return bytes(body)
 
 	def kick(self):
@@ -121,12 +157,59 @@ class Host:
 		self.process.wait()
 
 
+def bots(a, work, hosts, add, ana, bia, caio, done):
+	h1 = Host("ana", DECKS / "blue-eyes.ydk", a.decklight, work)
+	h2 = Host("bia", DECKS / "sky-striker.ydk", a.decklight, work, best_of=3, allowed=7)
+	h3 = Host("caio", DECKS / "blackwing.ydk", a.decklight, work)
+	hosts += [h1, h2, h3]
+	fits = lambda key, h: {b["id"]: b["fits"] for b in st.api("GET", f"/v1/bots?room={h.room}", key=key)["bots"] if not b["boss"]}
+	assert not fits(ana, h1)["wiccanthrope"] and sum(fits(ana, h1).values()) == len(fits(ana, h1)) - 1 and all(fits(bia, h2).values())
+	print("ok     custom cards only where the room allows them")
+
+	assert add(ana, h1, "wiccanthrope")[0] == 409 and add(ana, h2, "maliss")[0] == 403
+	assert add(ana, h1, "maliss") == add(bia, h2, "wiccanthrope") == done
+	assert add(caio, h3, "branded") == (503, '{"error":"bots_full"}')
+	st.until(lambda: h1.names[1:] and h2.names[1:], 60)
+	assert h1.names == ["ana", "Bot Maliss"] and h2.names == ["bia", "Bot Wiccanthrope"], (h1.names, h2.names)
+	print("ok     two bots enter, and a third has to wait")
+
+	start = time.time()
+	st.until(lambda: h1.games() >= 2, a.seconds)
+	print(f"ok     two single duels, the second as a rematch, in {time.time() - start:.0f} s")
+	h1.leave()
+	assert st.until(lambda: add(caio, h3, "branded") == done, 30)
+	print("ok     when the player leaves, so does the bot, and there is a place for another one")
+	st.until(lambda: h2.process.poll() is not None, max(5, a.seconds - (time.time() - start)))
+	assert 2 <= h2.games() <= 3, h2.out.read_text()[-2000:]
+	print(f"ok     a match of {h2.games()} duels with the bot for custom cards")
+	st.until(lambda: h3.games() >= 1, a.seconds)
+
+def boss(a, work, hosts, add, ana, done):
+	"""One player against the boss, with the ranking's list of official cards."""
+	limits = read_list((work / "sync/custom/lflists/Ranked.lflist.conf").read_text(encoding="utf-8"))
+	h = Host("ana", legal_deck("magistus", limits, work / "sync/databases/cards.cdb", work / "deck.ydk"), a.decklight, work, banlist=list_hash(limits))
+	hosts.append(h)
+	bosses = [b for b in st.api("GET", f"/v1/bots?room={h.room}", key=ana)["bots"] if b["boss"]]
+	assert bosses and all(b["fits"] for b in bosses), bosses
+	start = time.time()
+	assert add(ana, h, bosses[0]["id"]) == done
+	st.until(lambda: h.games() >= 3 or h.process.poll() is not None, a.seconds)
+	kinds = lambda kind: [m for m in h.messages if m[0] == kind]
+	assert h.names[1] == f"Boss {bosses[0]['name']}" and h.games() >= 3, h.out.read_text()[-2000:]
+	assert all(m[1] & 0xF == 0 for m in kinds(4)), "the player goes first"
+	refills = [m for m in kinds(50) if m[6] == 0 and m[15] == 1 and m[16] & 0x41]  # New cards that move to its Deck or Extra Deck.
+	assert refills, "the Skill card brings the rules of the boss"
+	print(f"ok     {h.games()} duels against the boss in {time.time() - start:.0f} s, the boss won {sum(m[1] == 1 for m in kinds(5))}")
+	h.leave()
+
+
 def main():
 	p = argparse.ArgumentParser()
 	p.add_argument("build", type=Path)
 	p.add_argument("decklight", type=Path)
 	p.add_argument("cards", type=Path)
 	p.add_argument("--seconds", type=int, default=100, help="longest time for the duels")
+	p.add_argument("--only", choices=["bots", "boss"])
 	a = p.parse_args()
 	work = Path(tempfile.mkdtemp(prefix="bots_test."))
 	threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", st.DISCORD), st.Discord).serve_forever, daemon=True).start()
@@ -144,31 +227,10 @@ def main():
 		add = lambda key, host, bot: st.http("POST", "/v1/bots", dict(room=host.room, bot=bot), key)[:2]
 		done = (200, "{}")
 
-		h1 = Host("ana", "blue-eyes", a.decklight, work)
-		h2 = Host("bia", "sky-striker", a.decklight, work, best_of=3, allowed=7)
-		h3 = Host("caio", "blackwing", a.decklight, work)
-		hosts += [h1, h2, h3]
-		fits = lambda key, h: {b["id"]: b["fits"] for b in st.api("GET", f"/v1/bots?room={h.room}", key=key)["bots"]}
-		assert not fits(ana, h1)["wiccanthrope"] and sum(fits(ana, h1).values()) == len(fits(ana, h1)) - 1 and all(fits(bia, h2).values())
-		print("ok     custom cards only where the room allows them")
-
-		assert add(ana, h1, "wiccanthrope")[0] == 409 and add(ana, h2, "maliss")[0] == 403
-		assert add(ana, h1, "maliss") == add(bia, h2, "wiccanthrope") == done
-		assert add(caio, h3, "branded") == (503, '{"error":"bots_full"}')
-		st.until(lambda: h1.names[1:] and h2.names[1:], 60)
-		assert h1.names == ["ana", "Bot Maliss"] and h2.names == ["bia", "Bot Wiccanthrope"], (h1.names, h2.names)
-		print("ok     two bots enter, and a third has to wait")
-
-		start = time.time()
-		st.until(lambda: h1.games() >= 2, a.seconds)
-		print(f"ok     two single duels, the second as a rematch, in {time.time() - start:.0f} s")
-		h1.leave()
-		assert st.until(lambda: add(caio, h3, "branded") == done, 30)
-		print("ok     when the player leaves, so does the bot, and there is a place for another one")
-		st.until(lambda: h2.process.poll() is not None, max(5, a.seconds - (time.time() - start)))
-		assert 2 <= h2.games() <= 3, h2.out.read_text()[-2000:]
-		print(f"ok     a match of {h2.games()} duels with the bot for custom cards")
-		st.until(lambda: h3.games() >= 1, a.seconds)
+		if a.only != "boss":
+			bots(a, work, hosts, add, ana, bia, caio, done)
+		if a.only != "bots":
+			boss(a, work, hosts, add, ana, done)
 		text = bots_log.read_text()
 		assert "ALERT" not in text and "failed" not in text, text
 		for h in hosts:

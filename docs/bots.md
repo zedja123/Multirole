@@ -12,6 +12,17 @@ it, start the duel and play another one.
 
 A room suits bots if it is one against one, with the usual field and no extra rules, and it is not a match of the service.
 
+## Bosses
+
+A boss is a bot with a deck and rules of its own, for Boss Battles: one player against it, for now. Its rules and its Skill are
+effects of one Skill card in its Main Deck (`BossBattle.cdb` of ZedjaCustomCards), so replays and decklight need nothing else. For
+Multirole, a boss (`Boss <deck>`) differs from another bot in three things:
+
+- Its deck is not checked against the ban list and the allowed cards of the room, and not changed to fit them. Only unknown cards are refused.
+- The player goes first in every duel, without rock, paper, scissors.
+- The room must also have a ban list other than Domain, Master Rule 5, only official cards, a deck check, 8000 LP, 5 cards and 1 draw. The
+  player's deck follows the list.
+
 ## Requests to Multirole
 
 On the endpoint of [matches.md](matches.md), with the same key. `host` is the name of the account that asks.
@@ -19,9 +30,9 @@ On the endpoint of [matches.md](matches.md), with the same key. `host` is the na
 - `POST /v1/rooms/<id>/decks` `{"host": "ana", "decks": [{"main": [], "side": []}], "spares": []}`, answered with
   `{"decks": [{"main": [], "side": []}, null]}`: each deck as this room allows it. `main` has the Extra Deck too. Cards that are
   not allowed go out, and those of the Main Deck are replaced by `spares`, in order. `null`: the size is wrong, or more than 12
-  cards of the Main Deck would be others.
+  cards of the Main Deck would be others. With `"boss": true` in a deck, it comes back as it is, or `null` if the room does not suit bosses.
 - `POST /v1/rooms/<id>/bot` `{"host": "ana", "name": "Bot Maliss", "ticket": "16 to 19 letters or digits"}`, answered with
-  `{}`: lets one bot in, once. A new ticket replaces the one before.
+  `{}`: lets one bot in, once. A new ticket replaces the one before. `"boss": true` for a boss.
 
 Errors: 404 `not_host` (or there is no such room), 409 `no_bots_here`, 409 `room_full` (or the duel started).
 

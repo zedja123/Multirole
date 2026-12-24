@@ -291,10 +291,10 @@ private:
 					std::move(room),
 					std::move(socket),
 					std::move(ip),
-					std::move(*bot),
+					std::move(bot->name),
 					std::nullopt,
 					Room::Client::POSITION_SPECTATOR,
-					true)->Start();
+					bot->boss ? Room::Client::Kind::BOSS : Room::Client::Kind::BOT)->Start();
 				return Status::STATUS_MOVED;
 			}
 			if(roomHosting.passRequired && !account)
