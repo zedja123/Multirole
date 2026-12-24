@@ -8,8 +8,9 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
   that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
-- `decklight.patch`: our changes to decklight. It ignores the messages of MASQPro for the animations of summons, accepts another duel
-  after a single one, chooses rock, paper or scissors by chance, and goes on without the search if that fails.
+- `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
+  other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
+  without the search if that fails.
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
   (`join_cards.py` adds them to the official ones). To replace it, use the same file names: `policy.onnx`, `card_proj.onnx`,
   `unknown.npy`, `cards.npz`. Custom cards made after it still work, but the bots do not understand their text.
@@ -20,13 +21,13 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 |---|---|
 | `GAME_SERVER` | Address of the rooms. Default: `server:7911` |
 | `CARDS` | The folder `sync` of that server, only read. Default: `/cards`. The bot must have the same cards and scripts |
-| `MAX_BOTS` | Most bots at once. Default: 4 |
-| `BOT_OPTIONS` | Options of the program. Default: `--conf-skip 0 --think 0.2,0.6`: the policy plays without a search, and waits a little before each choice |
+| `MAX_BOTS` | Most bots at once. Default: 1 |
+| `BOT_OPTIONS` | Options of the program. Default: `--search-budget 60 --think 0.2,0.6`: at most 60 seconds of search in each turn, and a little pause before each choice. Without the search: `--conf-skip 0 --think 0.2,0.6` |
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
-A bot needs about 200 MB during the duel, 540 MB for the 4 seconds in which it loads (one at a time), and 4 to 10 seconds of one processor for
-a duel. The search would make it stronger, but it takes a whole processor for each bot and 5 to 14 seconds for a move,
-and it often fails with the core and the cards of MASQPro. To try it: `BOT_OPTIONS="--clock-cap 900"`.
+With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
+A boss plays without the search, because the search does not know its rules. In a duel in which a bot's picture of the hidden cards can't agree with what happened, the policy plays alone. The log says after each duel how many
+moves were searched (`searched`) and how often that picture failed (`det_skip`).
 
 An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything
 to do, and after 3 hours.
