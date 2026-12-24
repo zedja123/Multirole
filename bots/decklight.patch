@@ -1,5 +1,5 @@
 diff --git a/rust/crates/decklight-edopro/src/client.rs b/rust/crates/decklight-edopro/src/client.rs
-index c497920..48bb247 100644
+index c497920..5189da7 100644
 --- a/rust/crates/decklight-edopro/src/client.rs
 +++ b/rust/crates/decklight-edopro/src/client.rs
 @@ -349,8 +349,11 @@ impl SeatAgent {
@@ -16,19 +16,130 @@ index c497920..48bb247 100644
          }
      }
  
-@@ -957,6 +960,11 @@ impl<'e> ClientSession<'e> {
+@@ -370,6 +373,87 @@ impl SeatAgent {
+     }
+ }
+ 
++/// MASQPro's core announces the Special Summons of a kind (Ritual, Fusion, Synchro, Xyz, Link, Pendulum) with messages
++/// of its own (200 to 205, and 206 to 211 after the summon), so that its client can animate them. They stand in the
++/// place of MSG_SPSUMMONING and MSG_SPSUMMONED. Some lack the monster's place, which its MSG_MOVE has shown before, and
++/// after a Special Summon of several monsters by an effect there is one message for each instead of a single one.
++#[derive(Default)]
++struct Arrivals {
++    /// Code and place of the monsters that came to the field and were not announced yet.
++    moved: Vec<([u8; 4], [u8; 10])>,
++    /// The last message was MSG_SPSUMMONED.
++    done: bool,
++}
++
++impl Arrivals {
++    /// Turns such a message into the standard one. False if the standard core would not send it.
++    fn standard(&mut self, m: &mut Vec<u8>) -> bool {
++        match m[0] as u32 {
++            C::MSG_UPDATE_DATA | C::MSG_UPDATE_CARD => return true, // The server adds these between the others.
++            // type, code, from (player, location, sequence, position), to, reason
++            C::MSG_MOVE if m.len() >= 25 && m[16] as u32 & 0x7f == C::LOCATION_MZONE => {
++                self.moved.push((m[1..5].try_into().unwrap(), m[15..25].try_into().unwrap()));
++            }
++            200..=205 if m.len() >= 5 => {
++                // Pendulum Summons announce several monsters, in the order in which they came. The code can be 0.
++                let find = |f: &dyn Fn(&([u8; 4], [u8; 10])) -> bool| self.moved.iter().position(f);
++                let i = find(&|(_, place)| m.get(5..15) == Some(&place[..]))
++                    .or_else(|| find(&|(code, _)| code[..] == m[1..5]))
++                    .or_else(|| find(&|_| true));
++                m[0] = C::MSG_SPSUMMONING as u8;
++                if let Some((code, place)) = i.map(|i| self.moved.remove(i)) {
++                    let up = place[6] as u32 & C::POS_FACEUP != 0;
++                    m.splice(1.., if up { code } else { [0; 4] }.into_iter().chain(place));
++                } else {
++                    m.resize(15, 0);
++                }
++            }
++            206..=211 => {
++                m[0] = C::MSG_SPSUMMONED as u8;
++                self.moved.clear();
++            }
++            C::MSG_SPSUMMONED | C::MSG_SUMMONED | C::MSG_NEW_PHASE | C::MSG_CHAIN_SOLVED | C::MSG_START => self.moved.clear(),
++            _ => {}
++        }
++        let again = self.done && m[0] as u32 == C::MSG_SPSUMMONED;
++        self.done = m[0] as u32 == C::MSG_SPSUMMONED;
++        !again
++    }
++}
++
++#[cfg(test)]
++mod arrivals_tests {
++    use super::*;
++
++    #[test]
++    fn summons_of_a_kind_become_standard() {
++        let mut a = Arrivals::default();
++        let to = [1u8, 4, 2, 0, 0, 0, 1, 0, 0, 0];
++        let mut mv = vec![C::MSG_MOVE as u8, 7, 0, 0, 0, 1, 0x40, 0, 0, 0, 0, 8, 0, 0, 0];
++        mv.extend(to);
++        mv.extend([0, 8, 0, 0]);
++        let before = mv.clone();
++        a.standard(&mut mv);
++        assert_eq!(mv, before);
++        let mut fusion = vec![201, 7, 0, 0, 0];
++        a.standard(&mut fusion);
++        assert_eq!(fusion, [&[C::MSG_SPSUMMONING as u8, 7, 0, 0, 0][..], &to].concat());
++        let mut mv = before.clone();
++        a.standard(&mut mv);
++        let mut unnamed = vec![202, 0, 0, 0, 0];
++        a.standard(&mut unnamed);
++        assert_eq!(unnamed, fusion);
++        let mut done = vec![207];
++        assert!(a.standard(&mut done));
++        assert_eq!(done, [C::MSG_SPSUMMONED as u8]);
++        assert!(a.standard(&mut vec![C::MSG_UPDATE_DATA as u8]));
++        assert!(!a.standard(&mut vec![207]));
++        assert!(!a.standard(&mut vec![C::MSG_SPSUMMONED as u8]));
++        assert!(a.standard(&mut vec![C::MSG_CHAIN_SOLVED as u8]));
++        assert!(a.standard(&mut vec![C::MSG_SPSUMMONED as u8]));
++    }
++}
++
+ pub struct ClientSession<'e> {
+     engine: &'e Engine,
+     cards: &'e BTreeMap<u32, CardData>,
+@@ -391,6 +475,7 @@ pub struct ClientSession<'e> {
+     duel_turns: i32,
+     /// The current duel already has its `games[]` entry (its `MSG_WIN` was seen).
+     duel_accounted: bool,
++    arrivals: Arrivals,
+     /// Every frame both ways, in order: (seconds since connect, "in"/"out", proto, payload).
+     frames: Vec<(f64, &'static str, u8, Vec<u8>)>,
+     t0: Instant,
+@@ -464,6 +549,7 @@ impl<'e> ClientSession<'e> {
+             duel_index: 0,
+             duel_turns: 0,
+             duel_accounted: false,
++            arrivals: Arrivals::default(),
+             frames: Vec::new(),
+             t0: Instant::now(),
+         }
+@@ -940,7 +1026,7 @@ impl<'e> ClientSession<'e> {
+                     }
+                 }
+             };
+-            for f in frames {
++            for mut f in frames {
+                 self.record.count(format!("{:#x}", f.proto));
+                 match f.proto {
+                     STOC_ERROR_MSG => {
+@@ -956,6 +1042,9 @@ impl<'e> ClientSession<'e> {
+                             self.alert("cannot decode STOC_GAME_MSG: missing game message type");
                              return TIMEOUT;
                          }
-                         let t = f.payload[0] as u32;
-+                        // MASQPro's core tells its client which kind of summon to animate (MSG_RITUALSUMMONING to
-+                        // MSG_PENDULUMSUMMONED). The usual messages follow, and nothing here knows these.
-+                        if (200..=211).contains(&t) {
++                        if !self.arrivals.standard(&mut f.payload) {
 +                            continue;
 +                        }
+                         let t = f.payload[0] as u32;
                          if t == C::MSG_START {
                              if let Some(sock) = self.sock.as_ref() {
-                                 let _ = sock.set_read_timeout(Some(self.cfg.timeout)); // the siding limit ends here
-@@ -1108,10 +1116,9 @@ impl<'e> ClientSession<'e> {
+@@ -1108,10 +1197,9 @@ impl<'e> ClientSession<'e> {
                          }
                      }
                      STOC_REMATCH => {
@@ -121,3 +232,42 @@ index 77c8519..702c14b 100644
          duel_seed: game_seed,
          rules: None,
          duel_winner: None,
+diff --git a/rust/crates/decklight-view/src/stream.rs b/rust/crates/decklight-view/src/stream.rs
+index 22c726d..b60e0b5 100644
+--- a/rust/crates/decklight-view/src/stream.rs
++++ b/rust/crates/decklight-view/src/stream.rs
+@@ -472,6 +472,18 @@ fn fill_db_scales(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc:
+     }
+ }
+ 
++/// A monster that was an Equip Card is a monster again when it leaves the field. The server asks for its values as soon
++/// as it moved, before the core ends the effect that changed its type.
++fn end_equip(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, loc: u32) {
++    if loc & (C::LOCATION_MZONE | C::LOCATION_SZONE) != 0 || card.type_ & C::TYPE_EQUIP == 0 || !cards_db.contains_key(&card.code) {
++        return;
++    }
++    let d = deck_card_state(card.code, cards_db, card.controller, card.sequence as i64);
++    card.type_ = d.type_;
++    card.link = d.link;
++    card.link_marker = d.link_marker;
++}
++
+ /// Fill a card known only by code with its card-DB stats (identity fields untouched).
+ fn fill_stats(cards_db: &BTreeMap<u32, CardData>, card: &mut CardState, force: bool) {
+     if card.code == 0 || (card.type_ != 0 && !force) {
+@@ -969,6 +981,7 @@ impl<'a> StreamState<'a> {
+                 c.link = d.link;
+                 c.link_marker = d.link_marker;
+             }
++            end_equip(self.cards_db, c, loc);
+             fill_db_scales(self.cards_db, c, loc);
+             let j = if self.slots.contains_key(&(player, loc)) { i } else { k };
+             if let Some(Some((code, owner))) = before.get(j)
+@@ -1037,6 +1050,7 @@ impl<'a> StreamState<'a> {
+             ..Default::default()
+         };
+         Q::parse_card(&raw[4.min(raw.len())..], 0, &mut card)?;
++        end_equip(self.cards_db, &mut card, loc);
+         fill_db_scales(self.cards_db, &mut card, loc);
+         if !Q::record_has_owner(&raw[4.min(raw.len())..], 0) {
+             // (no QUERY_OWNER, as `update_data`: the same card at that place keeps the owner this seat knows)

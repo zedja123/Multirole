@@ -185,7 +185,7 @@ bots() {
 	case ${2:-} in
 		off) rm -f "$DIR/bots" ;;
 		[1-9]) has_service || die "Bots need the accounts service. See: masqpro secrets"; echo "$2" >"$DIR/bots" ;;
-		*) die "Say how many at once, from 1 to 9, or off: masqpro bots $1 4" ;;
+		*) die "Say how many at once, from 1 to 9, or off: masqpro bots $1 1" ;;
 	esac
 	docker rm -f "$BOTS" >/dev/null 2>&1 || true
 	if [[ $2 == off ]]; then echo "The $1 server has no bots."; fi
