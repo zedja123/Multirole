@@ -10,7 +10,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
 - `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 to 4 players.
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
-  other Summons in place of the usual ones, accepts another duel after a single one, chooses rock, paper or scissors by chance, and goes on
+  other Summons in place of the usual ones, accepts another duel after a single one, writes down what its search weighed, chooses rock, paper or scissors by chance, and goes on
   without the search if that fails.
 - `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
   (`--deck-refills`).

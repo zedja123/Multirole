@@ -53,7 +53,9 @@ player data: do not publish them.
   with the engine), and `commits` those of the cards and scripts when the duel started. The same ones are needed to repeat the duel.
 - `<room>-<id>.bot.json`: written by the bot when it goes to a room: deck, model, versions and settings. `account` is the number of the
   account that brought it. A boss plays without the search, whatever the settings say.
-- `<room>-<id>.bot.jsonl`: each choice of the bot and whether it searched (`decision`), and the end of each duel (`game`).
+- `<room>-<id>.bot.jsonl`: each choice of the bot (`decision`), and the end of each duel (`game`). `search` is there if it searched: the
+  options (`cands`) with their `scores`, the `samples` behind them, the pick without the search (`policy`) and the `best` one by score.
+  `clock_skip`: there was no time to search. The rest can be calculated again from the replay and the files of the model.
 
 Rooms use the same numbers again: the bot of a duel is the last one that went to that `room` before its `time`.
 
