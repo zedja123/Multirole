@@ -53,7 +53,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro back live` | Returns to the version before |
 | `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
 | `masqpro bots live 1` | Lets players bring up to 1 bot at once to their rooms. `off` ends it |
-| `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies |
+| `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days |
 
 `test` instead of `live` does the same for the test server.
 
