@@ -6,7 +6,7 @@
 	"repos": [
 		{
 			"name": "scripts",
-			"remote": "https://github.com/zedja123/CardScripts",
+			"remote": "https://github.com/ProjectIgnis/CardScripts",
 			"path": "./sync/scripts/",
 			"webhookPort": 34343,
 			"webhookToken": "update",
