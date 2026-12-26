@@ -1,0 +1,83 @@
+{
+  "inputs": {
+    "/content/decklight/data/cache/ppoB40/best.pt": "86108158782ff80823145b58011f3c03d459712a3acfd77c073b55abd4579607",
+    "data/cards/emb/qwen3-0.6b-d512.npz": "492fbd589b582c887e20335826fa8d7f8abe22cccf92b139a9658510c3b390df",
+    "data/cache/value_p2/best.pt": "56cba4eb61abe4772901b3693971ab168b533b64c0e26ddbef6337275e0cfb94"
+  },
+  "outputs": {
+    "policy.onnx": "347f9a00b815f480a1a98ee6d22e5bd399aa27fbd32da8d9de4b4a50df2b64fc",
+    "value.onnx": "cab5f532cdf072cf9a756de39f8cb2ed43841e056a72d0a350cb5eec09b8ccae",
+    "card_proj.onnx": "59b9563b4c98696fe325c1e309c603997f9df411fee676d527361d140762f84e",
+    "card_proj_value.onnx": "37265a4eeac97076f68610f57f69a18f199f9d597c0d5204a4eaf2fcf761a643",
+    "codes.json": "9b33d4e455ff88d374b4306df6f38a09d0b07aadf9e5d149b6cfb5cbf70dbab3",
+    "unknown.npy": "59ef1172dd76978923415acf90aea14efe6fcccd27b46024932c9d130a1f953f",
+    "unknown_value.npy": "a8fe8de431e4e1c8e96cb838ee3964d91a6649abf9272d6ea4d1eb165cabfe7b"
+  },
+  "graphs": {
+    "policy": {
+      "inputs": [
+        "cards",
+        "card_mask",
+        "global",
+        "chain",
+        "chain_mask",
+        "actions",
+        "action_mask",
+        "history",
+        "history_mask",
+        "text"
+      ],
+      "outputs": [
+        "logits"
+      ]
+    },
+    "value": {
+      "inputs": [
+        "cards",
+        "card_mask",
+        "global",
+        "chain",
+        "chain_mask",
+        "history",
+        "history_mask",
+        "text"
+      ],
+      "outputs": [
+        "value"
+      ]
+    },
+    "card_proj": {
+      "inputs": [
+        "raw"
+      ],
+      "outputs": [
+        "text"
+      ]
+    },
+    "card_proj_value": {
+      "inputs": [
+        "raw"
+      ],
+      "outputs": [
+        "text"
+      ]
+    }
+  },
+  "dims": {
+    "table_rows": 15273,
+    "d": 256,
+    "row_width": 1024,
+    "n_codes": 15272
+  },
+  "opset": 17,
+  "history_source": "obs_history",
+  "value_history_source": "obs_history",
+  "parity": {
+    "max_abs_logit": 0.0006694793701171875,
+    "max_abs_value": 4.470348358154297e-07,
+    "max_abs_text": 1.9073486328125e-06,
+    "max_abs_text_value": 1.1920928955078125e-06,
+    "gate": 0.001,
+    "passed": true
+  }
+}
