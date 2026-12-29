@@ -9,6 +9,7 @@ port. It never rejects: without Discord, or with a wrong token, the rest of the 
 | `/rank [player]` | Rating, record and place on the ladder |
 | `/ladder` | The top 10 |
 | `/ruling card [with]` | Official Q&As about a card, or about two cards together. Only who asked can use its menu and buttons. |
+| `/replay file` | Makes a video of a `.yrpX` file. Also in the menu of a message with such a file: Apps > "Make replay video". Only where [videos/](../../../videos/README.md) runs |
 | `/masqpro` | Links to download, sign in, and add the bot to a server or to one's own account |
 
 Links that add the bot:
@@ -41,7 +42,8 @@ Facts that are easy to miss:
 
 - The bot needs no permission for its commands. Its one intent, Guilds, is not a privileged one: it only makes the bot show as
   online in the member list. It answers through the interaction, which Discord allows for 15 minutes.
-  A later result needs the bot to see the channel; without that, the message stays as it was.
+  A later result needs the bot to see the channel; without that, the message stays as it was. A video that is ready later
+  goes to the channel as a new message, for which the bot also needs Send Messages and Attach Files.
 - An open challenge lives in the ids of its buttons, so it survives a restart. The limit of one open challenge per
   player does not, and neither does the result of a duel that was being played.
 - `formats.ts` repeats the room settings that MASQPro uses for each format. Change both together.

@@ -14,8 +14,8 @@ python3 fake/discord.py 8199 &
 discord=$!
 cleanup() {
 	kill "$discord"
-	docker rm -f masqpro-web masqpro-test masqpro-test-service masqpro-test-bots &>/dev/null || true
-	docker network rm masqpro-test &>/dev/null || true
+	docker rm -f masqpro-web masqpro-test masqpro-test-service masqpro-test-bots masqpro-test-videos &>/dev/null || true
+	docker network rm masqpro-test masqpro-test-videos &>/dev/null || true
 	rm -rf "$MASQPRO_ROOT"
 }
 trap cleanup EXIT
@@ -38,7 +38,7 @@ check() {
 }
 
 for tag in v1 v2; do
-	for part in server service bots; do
+	for part in server service bots videos; do
 		docker build -q --target "$part" -t "fake/masqpro-$part:$tag" fake >/dev/null
 	done
 done
@@ -83,6 +83,14 @@ check "they have the cards of the server" "sky, 3 bots" m logs test bots
 check "the service knows them" "BOTS_URL=http://bots:8090" docker inspect -f '{{.Config.Env}}' masqpro-test-service
 check "status of the bots" "bots: memory" m status
 
+check "no videos at first" "clean" bash -c 'docker inspect masqpro-test-service | grep VIDEOS_URL || echo clean'
+check "videos" "videos of the test server are running" m videos test on
+sleep 1
+check "videos have the cards" "sky" m logs test videos
+check "the service knows them and reaches them" "videos answer" docker exec masqpro-test-service wget -qO- http://videos:8091
+check "the videos don't reach the server" "no server" docker exec masqpro-test-videos sh -c 'wget -T 3 -qO- http://server:7980 || echo no server'
+check "status of the videos" "videos: memory" m status
+
 check "backup" "Saved" m backup
 check "only the owner reads the copies" "700 600" bash -c \
 	'echo $(stat -c %a "$MASQPRO_ROOT/backups" "$MASQPRO_ROOT"/backups/*.tar.gz)'
@@ -121,6 +129,10 @@ check "a version without a service changes nothing" "masqpro-service:v2" bash -c
 	'bash ../../util/vps/masqpro update test fake/masqpro-server:alone &>/dev/null; docker ps --format "{{.Image}}"'
 check "back changes both" "accounts service of the test server is running" m back test
 check "the service has the old version" "masqpro-service:v1" docker inspect -f '{{.Config.Image}}' masqpro-test-service
+
+check "the videos too" "masqpro-videos:v1" docker inspect -f '{{.Config.Image}}' masqpro-test-videos
+check "videos off" "makes no videos" m videos test off
+check "the service forgets the videos" "clean" bash -c 'docker inspect masqpro-test-service masqpro-test-videos 2>/dev/null | grep -i videos_url || echo clean'
 
 check "bots off" "has no bots" m bots test off
 check "the service forgets them" "clean" bash -c 'docker inspect masqpro-test-service masqpro-test-bots 2>/dev/null | grep -i bots || echo clean'

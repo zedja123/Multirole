@@ -67,6 +67,7 @@ export const privacy = () =>
 <h2>Replays</h2>
 <p>The server keeps the replay of every online duel: the names shown in the room, the decks and all moves. They can't be downloaded from the server. Everyone in the room gets the replay when the duel ends. After 90 days your name is taken out of it, and the duel stays.</p>
 <p>Duels against the server's bots are kept a second time, to study how the bots play and to make them better. These copies have no names. Beside them is the internal number of the account that brought the bot, so that they can be found if you want them deleted.</p>
+<p>A replay that you send to the Discord bot for a video is deleted when the video is ready, and the video at most two hours after it. The video stays in the Discord channel, where it can be deleted.</p>
 <h2>Deleting it</h2>
 <p>Choose Delete account in MASQPro. Your Discord ID, username and photo are erased at once. Matches stay in the history of your opponents, against “Deleted player”. Backups with the old data last a few weeks. Replays stay, without your name after 90 days: to have them deleted too, write to the owner of the server before you delete the account.</p>`,
   );

@@ -24,6 +24,7 @@ beforeEach(async () => {
 		token: "fake",
 		applicationId: APPLICATION_ID,
 		rulings,
+		videos: null,
 		clientOptions: { rest: { api: discord.api } },
 	});
 	await discord.waitFor("PUT", `/applications/${APPLICATION_ID}/commands`);
