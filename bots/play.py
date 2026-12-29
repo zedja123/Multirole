@@ -5,12 +5,14 @@
   POST /play   {"bot", "name", "room", "ticket", "owner", "main", "side"}   503 if too many bots play
 """
 import collections
+import contextlib
 import hashlib
 import json
 import os
 import re
 import secrets
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -69,6 +71,57 @@ def model_hash(folder):
 	return h.hexdigest()[:16]
 
 
+COLUMNS = {"datas": "id,ot,alias,setcode,type,atk,def,level,race,attribute,category",
+           "texts": "id,name,desc," + ",".join(f"str{i}" for i in range(1, 17))}
+
+
+def link_databases(folder):
+	"""The databases for the engine of the search: the official ones, and the custom cards that it knows as they are now.
+
+	Its scripts are translations (rust/ of ZedjaCustomCards). A card that is new, or changed since its translation, is left
+	out: the engine then refuses a duel with it, and the policy plays that duel without the search, as for any unknown card.
+	"""
+	folder.mkdir(parents=True)
+	for f in (CARDS / "databases").glob("*.cdb"):
+		(folder / f.name).symlink_to(f)
+	ports = DECKLIGHT / "ports.json"
+	ports = json.loads(ports.read_text()) if ports.exists() else {}
+	old = []
+	with contextlib.closing(sqlite3.connect((folder / "release-custom.cdb").as_uri(), uri=True)) as db:  # The engine reads only some names.
+		for f in sorted((CARDS / "custom").glob("*.cdb")):
+			try:
+				old += copy_known(db, f, ports)
+			except (sqlite3.Error, OSError) as e:  # The policy can play without it.
+				db.rollback()
+				log(f"no search with the cards of {f.name}: {e}")
+	if old:
+		log("changed since their translation, so there is no search with them:", *old)
+
+
+def copy_known(db, database, ports):
+	"""Copies the cards of a database whose translations fit their scripts, and gives the ones whose script changed."""
+	old, known = [], []
+	with contextlib.closing(sqlite3.connect(database.as_uri() + "?immutable=1", uri=True)) as custom:
+		for code, in custom.execute("select id from datas"):
+			script = CARDS / "custom/script" / f"c{code}.lua"
+			if not script.exists() or ports.get(str(code)) == script_hash(script):
+				known.append(code)
+			elif str(code) in ports:
+				old.append(code)
+		for table, columns in COLUMNS.items():
+			db.execute(f"create table if not exists {table} ({columns.replace('id', 'id integer primary key', 1)})")
+			for code in known:
+				for row in custom.execute(f"select {columns} from {table} where id = ?", (code,)):
+					db.execute(f"insert or replace into {table} values ({','.join('?' * len(row))})", row)
+	db.commit()
+	return old
+
+
+def script_hash(path):
+	"""As in tools/port_cards.py of ZedjaCustomCards."""
+	return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:16]
+
+
 class Game:
 	loading = threading.Lock()  # Memory and processor are needed most while the cards load: one at a time.
 
@@ -88,8 +141,8 @@ class Game:
 		parts = ("#main", [c for c in r["main"] if c not in extra]), ("#extra", [c for c in r["main"] if c in extra]), ("!side", r["side"])
 		deck.write_text("".join(f"{name}\n" + "".join(f"{c}\n" for c in codes) for name, codes in parts))
 		# The search looks for the cards here.
-		(folder / "root/external").mkdir(parents=True)
-		for name, target in ("external/BabelCDB", CARDS / "databases"), ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
+		link_databases(folder / "root/external/BabelCDB")
+		for name, target in ("external/CardScripts", CARDS / "scripts"), ("lua_fixes", DECKLIGHT / "lua_fixes"):
 			(folder / "root" / name).symlink_to(target)
 		return [DECKLIGHT / "product_join", *self.record(), "--host", server[0], "--port", server[1], "--roomid", r["room"], "--password", r["ticket"],
 		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
@@ -136,7 +189,7 @@ class Game:
 						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
 						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
-						                  "YGO_RS_CDB_DIR": str(CARDS / "databases"), "YGO_ROOT": f"{folder}/root",
+						                  "YGO_RS_CDB_DIR": f"{folder}/root/external/BabelCDB", "YGO_ROOT": f"{folder}/root",
 						                  "DL_OBS_DIFF": "1"})  # It says why a search failed.
 				joined, end = threading.Event(), []
 				reader = threading.Thread(target=self.read, args=(joined, end), daemon=True)

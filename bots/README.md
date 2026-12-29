@@ -33,8 +33,10 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
 A boss plays without the search, because the search does not know its rules.
 
-The search repeats the duel in a second engine, which has the official cards only. If it can't come to the same position, the policy plays
-alone. So it does in each duel as soon as a custom card is seen. The log says after each duel how many moves were searched
+The search repeats the duel in a second engine, whose scripts are written in Rust. If it can't come to the same position, the policy plays
+alone. Custom cards work with it when `rust/` of [ZedjaCustomCards](https://github.com/zedja123/ZedjaCustomCards) has their translation.
+The image has those of the commit `CUSTOM_CARDS` in the `Dockerfile`. When the script of a card is newer than its translation, or there is
+none, the policy plays alone as soon as that card is seen. The log says after each duel how many moves were searched
 (`searched`), how often the search failed (`det_skip`) and the most frequent reasons.
 
 An account has one bot: a new one ends the one before. A bot leaves with the player, after 15 minutes without anything

@@ -19,12 +19,16 @@ RUN git fetch -q origin "$REFILLS" && \
 	git apply /decklight.patch && cd rust && \
 	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
 # The second engine, in which the search repeats the duel, because the patch changes it too. 7 minutes with 4 processors and 16 GB.
+# Its scripts are in Rust: those of our custom cards are translations. play.py leaves out the cards that changed since.
+ARG CUSTOM_CARDS=fea49066ea1875bab972f48ae26b9fd6778999ca
+RUN git init -q /custom && git -C /custom fetch -q --depth 1 https://github.com/zedja123/ZedjaCustomCards "$CUSTOM_CARDS" && \
+	git -C /custom checkout -q FETCH_HEAD && cp /custom/rust/c*.rs third_party/ygopro-core-rust/ygo-cards/src/cards/
 RUN bash scripts/dev/fetch_highs.sh && \
 	FULL=1 OUT_DIR=/core CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_BELIEF_DEBUG=0 bash scripts/dev/build_rust_core.sh
 RUN mkdir -p /decklight/nets && cd /decklight && \
 	cp /src/rust/target/release/product_join /core/libocgcore_rs.so /src/build/rust/libygoenv_capi_rs.so ./ && \
 	strip product_join *.so && echo "$DECKLIGHT $REFILLS" >VERSION && \
-	cp /src/config/wsp/s1_lookup.json /src/LICENSE /src/NOTICE ./ && \
+	cp /custom/rust/ports.json /src/config/wsp/s1_lookup.json /src/LICENSE /src/NOTICE ./ && \
 	cp -r /src/third_party/tsoj-belief/lua_fixes lua_fixes && \
 	cp -r /src/data/cache/wsp_prior/public prior && \
 	cp -r /src/data/cache/onnx/ppoB40 nets/base
