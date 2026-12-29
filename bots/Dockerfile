@@ -3,7 +3,7 @@
 #   docker build -t masqpro-bots bots
 FROM rust:1.97-trixie AS build
 # decklight 0.4.0 with matches in rooms: side deck times, and what a match showed so far.
-ARG DECKLIGHT=main
+ARG DECKLIGHT=d845377
 # How a bot counts a Deck that the rules refill (https://github.com/zedja123/decklight/pull/4).
 ARG REFILLS=6ea2e2887a6bf4a7077bddaf92772a88ad9a2597
 ARG REPOSITORY=https://github.com/zedja123/decklight
