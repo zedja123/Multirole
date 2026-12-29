@@ -12,13 +12,13 @@ ENV TRAVIS_OS_NAME=linux ARCH=x64 PREMAKE_VERSION=5.0.0-beta1 VCPKG_ROOT=/src/vc
 RUN ./travis/install-premake5.sh && ./travis/dependencies.sh && ./travis/build.sh && \
 	strip --strip-unneeded -o /MASQPro bin/x64/release/MASQPro
 
-# Pictures, fonts and the skin come from the package for players.
+# Pictures, fonts, sound effects and the skin come from the package for players.
 FROM ubuntu:24.04 AS game
 ARG RELEASE=1.0.20
 ARG SHA256=cc969def8b1ca27287a5eb18cbfb14b4de70adfec2c83fbd983dfe7167ae1d1c
 ADD --checksum=sha256:${SHA256} https://github.com/zedja123/MASQPro/releases/download/${RELEASE}/MASQPro-linux.deb /masqpro.deb
 RUN dpkg-deb -x /masqpro.deb /deb && mkdir /game && cd /deb/usr/lib/masqpro/game && \
-	cp -r cacert.pem config fonts lflists skin textures /game/ && rm -f /game/config/user_configs.json
+	cp -r cacert.pem config fonts lflists skin textures /game/ && mkdir /game/sound && cp sound/*.wav sound/CREDITS.md /game/sound/ && rm -f /game/config/user_configs.json
 COPY system.conf configs.json /game/config/
 COPY --from=build /MASQPro /game/
 

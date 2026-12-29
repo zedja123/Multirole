@@ -33,6 +33,7 @@ MAX_WORK = int(os.environ.get("MAX_WORK", 60 * 60))
 KEEP_SECONDS = 15 * 60
 FPS = 30
 SIZE = "1024x640"
+SOUND_BITS = 72_000  # For each second.
 
 
 def log(*what):
@@ -48,7 +49,7 @@ def prepare():
 	shutil.rmtree(WORK, ignore_errors=True)
 	expansions = WORK / "expansions"
 	expansions.mkdir(parents=True)
-	for name in ("cacert.pem", "fonts", "lflists", "skin", "textures"):
+	for name in ("cacert.pem", "fonts", "lflists", "skin", "sound", "textures"):
 		(WORK / name).symlink_to(GAME / name)
 	shutil.copytree(GAME / "config", WORK / "config")
 	for repository in ("databases", "custom"):
@@ -83,6 +84,7 @@ class Video:
 		self.state, self.cut, self.ended = "waiting", False, None
 		self.folder = DATA / "jobs" / self.id
 		self.file = self.folder / "replay.mp4"
+		self.picture, self.sound = self.folder / "picture.mp4", self.folder / "sound.wav"
 		self.folder.mkdir(parents=True)
 		(self.folder / "replay.yrpX").write_bytes(replay)
 		self.processes = []
@@ -96,6 +98,7 @@ class Video:
 		began = time.monotonic()
 		prepare()
 		self.render(began + MAX_WORK)
+		self.join(began + MAX_WORK)
 		seconds = duration(self.file)
 		self.cut = seconds >= MAX_SECONDS - 1
 		full = self.file.stat().st_size
@@ -115,36 +118,50 @@ class Video:
 		frames, output = os.pipe()
 		encoder = self.start(
 			["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-c:v", "ppm", "-framerate", str(FPS), "-i", "pipe:0", "-t", str(MAX_SECONDS),
-			 "-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-crf", "26", "-movflags", "+faststart", self.file],
+			 "-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-crf", "26", self.picture],
 			stdin=frames)
 		os.close(frames)
 		env = {"PATH": os.environ["PATH"], "HOME": str(WORK), "DISPLAY": f":{display}", "LIBGL_ALWAYS_SOFTWARE": "1", "LP_NUM_THREADS": "1"}
 		env |= {k: v for k, v in os.environ.items() if k.lower() in ("https_proxy", "ssl_cert_file")}
 		with open(self.folder / "client.log", "wb") as f:
 			client = self.start(
-				[GAME / "MASQPro", "-C", WORK, "-i-want-to-be-admin", "-render-replay", self.folder / "replay.yrpX", "-render-to", f"/dev/fd/{output}"],
+				[GAME / "MASQPro", "-C", WORK, "-i-want-to-be-admin", "-render-replay", self.folder / "replay.yrpX", "-render-to", f"/dev/fd/{output}",
+				 "-render-sound-to", self.sound],
 				pass_fds=[output], env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=f)
 		os.close(output)
 		# Either can end first: the client after the last frame, or ffmpeg at the longest video.
 		code = client.wait(max(1, end - time.monotonic()))
 		encoded = encoder.wait(120)
-		if encoded != 0 or (code != 0 and (not self.file.exists() or duration(self.file) < MAX_SECONDS - 1)):
+		if encoded != 0 or (code != 0 and (not self.picture.exists() or duration(self.picture) < MAX_SECONDS - 1)):
 			lines = (self.folder / "client.log").read_text(errors="replace").splitlines()
 			raise Failed(f"client {code}, ffmpeg {encoded}: {' | '.join(lines[-3:])}")
 		screen.terminate()
+
+	def join(self, end):
+		"""Puts the sound into the video."""
+		encoder = self.start(["ffmpeg", "-v", "error", "-y", "-i", self.picture, "-i", self.sound, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+		                      "-c:a", "aac", "-b:a", str(SOUND_BITS), "-shortest", "-movflags", "+faststart", self.file])
+		if encoder.wait(max(1, end - time.monotonic())) != 0:
+			raise Failed("the sound failed")
+		self.picture.unlink()
 
 	def shrink(self, seconds, end):
 		"""Encodes it again in two passes, with the bits that fit in the limit."""
 		small = self.folder / "small.mp4"
 		bits = self.limit * 8 / seconds
+		sound, sound_options = (SOUND_BITS, []) if bits > 4 * SOUND_BITS else (24_000, ["-ac", "1"]) if bits > 130_000 else (12_000, ["-ac", "1", "-ar", "22050"])
 		for part in (0.93, 0.8):
-			rate = int(bits * part)
-			# Few bits look better in fewer pixels.
-			size = ["-vf", "scale=768:480"] if rate < 110_000 else []
+			rate = int(bits * part) - sound
+			if rate < 10_000:
+				raise Failed("it does not fit in the limit")
+			# Few bits look better in fewer pixels and frames.
+			size = ["-vf", f"fps={FPS // 2},scale=768:480", "-g", "300"] if rate < 110_000 else []
 			for number in ("1", "2"):
-				output = ["-f", "null", "/dev/null"] if number == "1" else ["-movflags", "+faststart", small]
-				encoder = self.start(["ffmpeg", "-v", "error", "-y", "-i", self.file, *size, "-c:v", "libx264", "-threads", "1", "-preset", "veryfast",
-				                      "-b:v", str(rate), "-pass", number, "-passlogfile", self.folder / "pass", *output])
+				output = ["-an", "-f", "null", "/dev/null"] if number == "1" else [
+					"-c:a", "aac", "-b:a", str(sound), *sound_options, "-shortest", "-movflags", "+faststart", small]
+				encoder = self.start(["ffmpeg", "-v", "error", "-y", "-i", self.file, "-i", self.sound, "-map", "0:v", "-map", "1:a", *size,
+				                      "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-b:v", str(rate),
+				                      "-pass", number, "-passlogfile", self.folder / "pass", *output])
 				if encoder.wait(max(1, end - time.monotonic())) != 0:
 					raise Failed("the smaller video failed")
 			if small.stat().st_size <= self.limit:
