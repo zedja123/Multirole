@@ -92,7 +92,7 @@ async function make(videos: Videos, interaction: Interaction, file: Attachment, 
 				const video = new AttachmentBuilder(await videos.file(id), { name: `${file.name.replace(/\.yrpx$/i, "")}.mp4` });
 				return await say(cut ? `${name}, only the first 20 minutes` : name, video);
 			}
-			await say(before > 0 ? `${name} is waiting. Videos before it: ${before}.` : `Making the video of ${name}. This takes about as long as the duel in the video.`);
+			await say(before > 0 ? `${name} is waiting. Videos before it: ${before}.` : `Making the video of ${name}. This takes up to twice as long as the video lasts.`);
 		} catch (error) {
 			if (error instanceof DiscordAPIError) throw error;
 			if (++errors === MAX_ERRORS) {

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "columns": [
+    {
+      "key": "cards",
+      "col": 0
+    },
+    {
+      "key": "chain",
+      "col": 1
+    },
+    {
+      "key": "actions",
+      "col": 2
+    },
+    {
+      "key": "actions",
+      "col": 3
+    },
+    {
+      "key": "history",
+      "col": 2
+    },
+    {
+      "key": "history",
+      "col": 3
+    },
+    {
+      "key": "obs_history",
+      "col": 2
+    },
+    {
+      "key": "obs_history",
+      "col": 3
+    }
+  ],
+  "row_of": "sorted codes from the npz; row = 1 + position; 0 = unknown or code <= 0"
+}
