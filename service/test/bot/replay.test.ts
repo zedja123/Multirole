@@ -4,6 +4,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, test } from "node:test";
 import type { BotBackend } from "../../src/bot-backend.ts";
 import { startBot, type Bot } from "../../src/bot/bot.ts";
+import { postHighlight } from "../../src/bot/highlights.ts";
+import type { Highlights } from "../../src/highlights.ts";
+import { Client } from "discord.js";
 import { Rulings } from "../../src/rulings.ts";
 import { Videos, type VideoState } from "../../src/videos.ts";
 import { APPLICATION_ID, CHANNEL_ID, FakeDiscord } from "./fake-discord.ts";
@@ -61,6 +64,23 @@ afterEach(async () => {
 	rulings.close();
 	server.closeAllConnections();
 	server.close();
+});
+
+test("a ranked duel is posted in the channel", async () => {
+	const taken: string[] = [];
+	const source = {
+		next: () => (taken.length ? null : { match: "m", replay: new TextEncoder().encode("yrpX"), ranking: "TCG", players: ["Ana", "Bruno"], score: [2, 1] }),
+		take: (match: string) => void taken.push(match),
+	} as unknown as Highlights;
+	const client = new Client({ intents: [], rest: { api: discord.api } });
+	client.rest.setToken("fake");
+	await postHighlight(client, new Videos(url), { source, channel: CHANNEL_ID }, 10);
+	const { body } = await discord.waitFor("POST", `/channels/${CHANNEL_ID}/messages`);
+	assert.match(body, /\*\*Ana\*\* vs \*\*Bruno\*\*, TCG ranked\. Ana won the match 2-1\. This is its last duel\./);
+	assert.match(body, /the video/);
+	assert.deepEqual(added, [{ limit: "10000000", replay: "yrpX" }]);
+	assert.deepEqual(taken, ["m"]);
+	await client.destroy();
 });
 
 const send = (name: string, user = ANA, size = 1000) => discord.attach(name, `${url}/files/${name}`, size, { user });

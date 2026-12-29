@@ -17,6 +17,7 @@ const bot = rulings
       applicationId: config.discord.id,
       rulings,
       videos: config.videosUrl ? new Videos(config.videosUrl) : null,
+      highlights: service.highlights && { source: service.highlights, channel: config.highlights.channel },
       clientOptions: { rest: { api: `${config.discord.url}/api` } },
     })
   : null;

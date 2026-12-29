@@ -54,6 +54,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
 | `masqpro bots live 1` | Lets players bring up to 1 bot at once to their rooms. `off` ends it |
 | `masqpro videos live on` | Lets the Discord bot make videos of replays (`/replay`). `off` ends it |
+| `masqpro highlights live <channel id>` | Shows ranked duels as videos in that Discord channel. `off` ends it |
 | `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days |
 | `masqpro offsite <repository>` | Sends the last copy of each day to a private Git repository. Without a name: to the same one again |
 
@@ -129,3 +130,10 @@ Claude Code on this VPS runs as the same user, as with the other secrets. Delete
 The `vps-image` workflow builds one version for each change of `master` and of the `test/` branches, with the core of
 MASQPro, and names it `master-<Multirole>-<MASQPro>` or `test-<Multirole>-<MASQPro>`. **The live server runs only
 `master-` versions.**
+
+## Ranked duels in a Discord channel
+
+`masqpro highlights <server> <channel id>` posts up to 3 ranked duels a day, one in 8 hours, as videos in that channel. It needs
+`masqpro videos <server> on`, and the bot needs View Channel, Send Messages and Attach Files there. It takes the duel of the
+players with the most rating of the last day, only while nobody waits for or plays a ranked match or a challenge. For a match
+of several duels, it shows the last one. The names of the players are in the video and in the message.

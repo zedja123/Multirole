@@ -65,7 +65,7 @@ export const privacy = () =>
 <li>when you last used each computer that is signed in</li></ul>
 <p>Your username, ratings and records are public, and the players in your rooms see your photo. Your Discord ID is not shown to them. Casual duels are not saved in your account.</p>
 <h2>Replays</h2>
-<p>The server keeps the replay of every online duel: the names shown in the room, the decks and all moves. They can't be downloaded from the server. Everyone in the room gets the replay when the duel ends. After 90 days your name is taken out of it, and the duel stays.</p>
+<p>The server keeps the replay of every online duel: the names shown in the room, the decks and all moves. They can't be downloaded from the server. Everyone in the room gets the replay when the duel ends. Some ranked duels are also shown as videos on the Discord of MASQPro, with the names of the players. After 90 days your name is taken out of it, and the duel stays.</p>
 <p>Duels against the server's bots are kept a second time, to study how the bots play and to make them better. These copies have no names. Beside them is the internal number of the account that brought the bot, so that they can be found if you want them deleted.</p>
 <p>A replay that you send to the Discord bot for a video is deleted when the video is ready, and the video at most two hours after it. The video stays in the Discord channel, where it can be deleted.</p>
 <h2>Deleting it</h2>

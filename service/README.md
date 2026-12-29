@@ -18,6 +18,7 @@ Environment variables, or `/run/secrets/service.env`, which wins.
 | `MULTIROLE_URL`, `MATCH_API_KEY_FILE` | Match endpoint. Default: `http://server:7980`, `/run/secrets/match-api.key` |
 | `BOTS_URL` | Address of the [bots](../bots/README.md) for online rooms, such as `http://bots:8090`. Without it there are none |
 | `VIDEOS_URL` | Address of the program that makes [videos of replays](../videos/README.md), such as `http://videos:8091`. Without it the Discord bot has no `/replay` |
+| `HIGHLIGHTS_CHANNEL`, `REPLAYS` | Discord channel for videos of ranked duels, and the folder of the replays of the game server. Both or none |
 | `MIN_VERSION` | The oldest MASQPro that can play ranked matches |
 | `CARDS_REPO` | `owner/name@branch` of the custom cards. A client with another commit is refused in the ranking with custom cards. Empty: not checked |
 | `GITHUB_API` | Where that commit is read. Default: `https://api.github.com`; only tests change it |

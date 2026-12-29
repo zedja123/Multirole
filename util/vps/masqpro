@@ -15,6 +15,7 @@
 #   masqpro bots <server> <number>    Lets players bring that many bots at once to their rooms. "off" ends it
 #   masqpro logs <server> bots [lines]
 #   masqpro videos <server> on        Lets the Discord bot make videos of replays (/replay). "off" ends it
+#   masqpro highlights <server> <id>  Shows up to 3 ranked duels a day as videos in the Discord channel with this id. "off" ends it
 #   masqpro logs <server> videos [lines]
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
@@ -135,6 +136,9 @@ start_service() {
 	if has_videos; then
 		docker network inspect "$VIDEOS" &>/dev/null || docker network create "$VIDEOS" >/dev/null
 		extra+=(-e "VIDEOS_URL=http://videos:8091")
+		if [[ -f $DIR/highlights-channel ]]; then
+			extra+=(-e "HIGHLIGHTS_CHANNEL=$(<"$DIR/highlights-channel")" -e REPLAYS=/replays -v "$DIR/replays:/replays:ro")
+		fi
 	fi
 	# User 0 of this Docker is the user "masqpro", the only one who can read the secrets. They are files, because
 	# "docker inspect" shows environment variables.
@@ -594,12 +598,28 @@ offsite() {
 	echo "Sent. The repository has $(find "$dir/copy" -maxdepth 1 -name '*.tar.gz' | wc -l) days."
 }
 
+highlights() {
+	case ${2:-} in
+		off) rm -f "$DIR/highlights-channel" ;;
+		*)
+			[[ ${2:-} =~ ^[0-9]{17,20}$ ]] || die "Give the id of the channel, or off: masqpro highlights $1 <id>"
+			has_videos || die "This needs the videos. See: masqpro videos $1 on"
+			echo "$2" >"$DIR/highlights-channel"
+			;;
+	esac
+	# Only the service has to know. Duels go on.
+	if running "$SERVICE"; then
+		docker stop -t 10 "$SERVICE" >/dev/null
+		start_service "$1"
+	fi
+}
+
 command=${1:-}
 case $command in
 	offsite) offsite "${2:-}" ;;
 	status | backup) "$command" ;;
 	web) web "${@:2}" ;;
-	start | stop | update | back | cards | secrets | bots | videos) server "${2:-}"; "$command" "${@:2}" ;;
+	start | stop | update | back | cards | secrets | bots | videos | highlights) server "${2:-}"; "$command" "${@:2}" ;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
 	logs)
 		server "${2:-}"

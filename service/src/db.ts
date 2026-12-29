@@ -84,6 +84,10 @@ export const migrations = [
   ) strict;
   alter table accounts add column checked integer not null default 0;
   `,
+  // The ranked matches that were shown as a video in Discord.
+  `
+  create table highlights (match text primary key references matches (id), time integer not null) strict, without rowid;
+  `,
 ];
 
 export function openDb(path: string): Db {

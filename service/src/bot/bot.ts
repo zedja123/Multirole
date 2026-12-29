@@ -29,6 +29,7 @@ import { CALL_CLOSE_MS, addToCall, closeCall, createCall, leftoverCalls } from "
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
 import { MESSAGE_COMMAND, commands, replayCommands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
+import { postHighlight, type HighlightsConfig } from "./highlights.ts";
 import { replay, type Waiting } from "./replay.ts";
 import { ruling, rulingComponent, suggestCards } from "./ruling.ts";
 
@@ -38,12 +39,15 @@ export interface BotConfig {
 	rulings: Rulings;
 	/** Null without the program that makes them: then the bot has no command for it. */
 	videos: Videos | null;
+	/** Where ranked duels are shown, if anywhere. */
+	highlights?: HighlightsConfig | null;
 	/** Only the tests change these. */
 	clientOptions?: Partial<ClientOptions>;
 	challengeMs?: number;
 	callCloseMs?: number;
 	retryMs?: number;
 	videoPollMs?: number;
+	highlightMs?: number;
 }
 
 export interface Bot {
@@ -52,6 +56,7 @@ export interface Bot {
 
 const LADDER_SIZE = 10;
 const MAX_RETRY_MS = 5 * 60_000;
+const HIGHLIGHT_CHECK_MS = 5 * 60_000;
 /** Discord accepts edits through an interaction for 15 minutes. */
 const INTERACTION_MS = 14 * 60_000;
 
@@ -392,6 +397,15 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 
 	backend.onChallengeEnd((id, result) => void showResult(id, result).catch(logError));
 
+	let posting = false;
+	const highlights = setInterval(() => {
+		if (posting || !config.videos || !config.highlights || !client.isReady()) return;
+		posting = true;
+		postHighlight(client, config.videos, config.highlights, config.videoPollMs)
+			.catch(logError)
+			.finally(() => (posting = false));
+	}, config.highlightMs ?? HIGHLIGHT_CHECK_MS);
+
 	let stopped = false;
 	let retry: NodeJS.Timeout | undefined;
 
@@ -418,6 +432,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		async stop() {
 			stopped = true;
 			clearTimeout(retry);
+			clearInterval(highlights);
 			for (const { timer } of open.values()) clearTimeout(timer);
 			open.clear();
 			for (const timer of closing) clearTimeout(timer);
