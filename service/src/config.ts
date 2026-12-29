@@ -15,6 +15,8 @@ export interface Config {
   botsUrl: string;
   /** Address of the program that makes videos of replays (videos/), or nothing without it. */
   videosUrl: string;
+  /** Channel of Discord for videos of ranked duels, and the replays of the game server, or nothing. */
+  highlights: { channel: string; replays: string };
   discord: { id: string; secret: string; token: string; url: string; cdn: string };
   /** Site of the official rulings, and the file that keeps what was read there. */
   rulings: { url: string; cache: string };
@@ -51,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     botsUrl: env.BOTS_URL || "",
     videosUrl: env.VIDEOS_URL || "",
+    highlights: { channel: env.HIGHLIGHTS_CHANNEL || "", replays: env.REPLAYS || "" },
     discord: {
       id: env.DISCORD_APP_ID || "",
       secret: env.DISCORD_CLIENT_SECRET || "",

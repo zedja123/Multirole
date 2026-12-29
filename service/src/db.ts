@@ -84,6 +84,11 @@ export const migrations = [
   ) strict;
   alter table accounts add column checked integer not null default 0;
   `,
+  // The ranked matches that were shown in Discord: as a video, and the replay file of each duel.
+  `
+  create table highlights (match text primary key references matches (id), time integer not null) strict, without rowid;
+  create table posted_replays (match text not null references matches (id), duel integer not null, primary key (match, duel)) strict, without rowid;
+  `,
 ];
 
 export function openDb(path: string): Db {

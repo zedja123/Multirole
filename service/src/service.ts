@@ -3,6 +3,7 @@ import { Accounts } from "./accounts.ts";
 import type { BotBackend } from "./bot-backend.ts";
 import { Bots } from "./bots.ts";
 import type { Config } from "./config.ts";
+import { Highlights } from "./highlights.ts";
 import { openDb } from "./db.ts";
 import { Discord } from "./discord.ts";
 import { createWeb } from "./http.ts";
@@ -18,6 +19,8 @@ export interface Service {
   backend: BotBackend;
   accounts: Accounts;
   matches: Matches;
+  /** Null if ranked duels are not shown in Discord. */
+  highlights: Highlights | null;
   stop(): Promise<void>;
 }
 
@@ -84,6 +87,9 @@ export async function startService(config: Config): Promise<Service> {
     backend,
     accounts,
     matches,
+    highlights: config.highlights.channel && config.highlights.replays
+      ? new Highlights(db, config.highlights.replays, () => matches.waiting === 0 && !db.prepare("select 1 from matches where ended is null").get())
+      : null,
     async stop() {
       stopped = true;
       clearTimeout(timer);

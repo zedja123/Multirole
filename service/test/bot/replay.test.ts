@@ -4,6 +4,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, test } from "node:test";
 import type { BotBackend } from "../../src/bot-backend.ts";
 import { startBot, type Bot } from "../../src/bot/bot.ts";
+import { postHighlight, postReplays } from "../../src/bot/highlights.ts";
+import type { Highlights } from "../../src/highlights.ts";
+import { Client } from "discord.js";
 import { Rulings } from "../../src/rulings.ts";
 import { Videos, type VideoState } from "../../src/videos.ts";
 import { APPLICATION_ID, CHANNEL_ID, FakeDiscord } from "./fake-discord.ts";
@@ -61,6 +64,40 @@ afterEach(async () => {
 	rulings.close();
 	server.closeAllConnections();
 	server.close();
+});
+
+test("a ranked duel is posted in the channel", async () => {
+	const taken: string[] = [];
+	const source = {
+		next: () => (taken.length ? null : { match: "m", replay: new TextEncoder().encode("yrpX"), ranking: "TCG", players: ["Ana", "Bruno"], score: [2, 1] }),
+		take: (match: string) => void taken.push(match),
+	} as unknown as Highlights;
+	const client = new Client({ intents: [], rest: { api: discord.api } });
+	client.rest.setToken("fake");
+	await postHighlight(client, new Videos(url), { source, channel: CHANNEL_ID }, 10);
+	const { body } = await discord.waitFor("POST", `/channels/${CHANNEL_ID}/messages`);
+	assert.match(body, /\*\*Ana\*\* vs \*\*Bruno\*\*, TCG ranked\. Ana won the match 2-1\. This is its last duel\./);
+	assert.match(body, /the video/);
+	assert.deepEqual(added, [{ limit: "10000000", replay: "yrpX" }]);
+	assert.deepEqual(taken, ["m"]);
+	await client.destroy();
+});
+
+test("the file of a ranked duel is posted", async () => {
+	const posted: string[] = [];
+	const source = {
+		replays: () => [{ match: "m", duel: 2, duels: 3, number: 7, replay: new TextEncoder().encode("yrpX 7"), ranking: "TCG", players: ["Ana", "Bruno"], winner: "Bruno" }],
+		posted: (match: string, duel: number) => void posted.push(`${match} ${duel}`),
+	} as unknown as Highlights;
+	const client = new Client({ intents: [], rest: { api: discord.api } });
+	client.rest.setToken("fake");
+	await postReplays(client, { source, channel: CHANNEL_ID });
+	const { body } = await discord.waitFor("POST", `/channels/${CHANNEL_ID}/messages`);
+	assert.match(body, /\*\*Ana\*\* vs \*\*Bruno\*\*, TCG ranked, duel 2 of 3\. Bruno won\./);
+	assert.match(body, /filename="duel-7\.yrpX"/);
+	assert.match(body, /yrpX 7/);
+	assert.deepEqual(posted, ["m 2"]);
+	await client.destroy();
 });
 
 const send = (name: string, user = ANA, size = 1000) => discord.attach(name, `${url}/files/${name}`, size, { user });
