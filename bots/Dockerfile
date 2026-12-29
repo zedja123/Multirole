@@ -3,7 +3,7 @@
 #   docker build -t masqpro-bots bots
 FROM rust:1.97-trixie AS build
 # decklight 0.4.0 with matches in rooms: side deck times, and what a match showed so far.
-ARG DECKLIGHT=4836feb
+ARG DECKLIGHT=main
 # How a bot counts a Deck that the rules refill (https://github.com/zedja123/decklight/pull/4).
 ARG REFILLS=6ea2e2887a6bf4a7077bddaf92772a88ad9a2597
 ARG REPOSITORY=https://github.com/zedja123/decklight
@@ -46,5 +46,6 @@ COPY --from=data /decklight /decklight
 WORKDIR /bots
 COPY play.py one_opponent.py bots.json decklight.patch ./
 COPY decks decks
+COPY custom_onnx /decklight/nets/base
 EXPOSE 8090
 CMD ["python", "-u", "play.py"]
