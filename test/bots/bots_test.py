@@ -2,7 +2,7 @@
 """Whole duels in rooms of a real server: a player signs in, hosts a room, asks the service for a bot (bots/), and plays
 against it. The player is the same program as the bot, behind a proxy that signs it in like the client does.
 
-  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 200] [--only bots|boss]
+  bots_test.py <multirole build dir> <DECKLIGHT> <cards> [--seconds 200] [--only bots|boss|custom] [--decks a.ydk b.ydk]
 
 <DECKLIGHT> is the folder /decklight of the image of bots/, and <cards> the folder "sync" of a server that ran before.
 Needs node, and `npm ci` in service/.
@@ -184,6 +184,27 @@ def bots(a, work, hosts, add, ana, bia, caio, done):
 	print(f"ok     a match of {h2.games()} duels with the bot for custom cards")
 	st.until(lambda: h3.games() >= 1, a.seconds)
 
+
+def custom(a, work, hosts, add, ana, bia, done):
+	"""The bot for custom cards against custom cards: the search has to know them."""
+	waiting, users, playing, start = list(a.decks), {"ana": ana, "bia": bia}, {}, time.time()
+	while waiting or playing:
+		for user in [u for u in users if waiting and u not in playing]:
+			h = playing[user] = Host(user, waiting.pop(0), a.decklight, work, allowed=7)
+			hosts.append(h)
+			st.until(lambda: add(users[user], h, "wiccanthrope") == done, 60)  # The one before has to leave first.
+		time.sleep(1)
+		assert time.time() - start < a.seconds, "the duels take too long"
+		for user in [u for u, h in playing.items() if h.games() >= 1 or h.process.poll() is not None]:
+			playing.pop(user).leave()
+	text = (work / "bots.log").read_text()
+	assert "not in the card DB" not in text and "no compiled script" not in text, text
+	counts = [tuple(map(int, x)) for x in re.findall(r"turns (\d+) decisions=(\d+).*? searched=(\d+).*? det_skip=(\d+)", text)]
+	counts = [x[1:] for x in counts if x[0] > 2]  # Not the ones that begin when the player leaves.
+	assert counts and all(s > 1 for _, s, _ in counts), text
+	print(f"ok     {len(counts)} duels between custom cards; choices, searched, failed searches:", *counts)
+
+
 def boss(a, work, hosts, add, ana, done):
 	"""One player against the boss, with the ranking's list of official cards."""
 	limits = read_list((work / "sync/custom/lflists/Ranked.lflist.conf").read_text(encoding="utf-8"))
@@ -209,14 +230,15 @@ def main():
 	p.add_argument("decklight", type=Path)
 	p.add_argument("cards", type=Path)
 	p.add_argument("--seconds", type=int, default=200, help="longest time for the duels")
-	p.add_argument("--only", choices=["bots", "boss"])
+	p.add_argument("--only", choices=["bots", "boss", "custom"])
+	p.add_argument("--decks", type=Path, nargs="+", default=[DECKS / "wiccanthrope.ydk"] * 2, help="custom decks for the player")
 	a = p.parse_args()
 	work = Path(tempfile.mkdtemp(prefix="bots_test."))
 	threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", st.DISCORD), st.Discord).serve_forever, daemon=True).start()
 	processes, hosts = [start_server(a.build, work, a.cards.resolve())], []
 	bots_log = work / "bots.log"
 	try:
-		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS="--search-budget 5", RECORDS=str(work / "replays/bots"))  # Little search, and no pauses to think.
+		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS=f"--search-budget {15 if a.only == 'custom' else 5}", RECORDS=str(work / "replays/bots"))  # Little search, and no pauses to think.
 		processes.append(subprocess.Popen([sys.executable, ROOT / "bots/play.py"], env=env, stdout=open(bots_log, "w"), stderr=subprocess.STDOUT))
 		env = dict(os.environ, PORT=str(st.PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
 		           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{st.DISCORD}", GAME_PORT=str(mt.ROOMS), CARDS_REPO="",
@@ -227,9 +249,11 @@ def main():
 		add = lambda key, host, bot: st.http("POST", "/v1/bots", dict(room=host.room, bot=bot), key)[:2]
 		done = (200, "{}")
 
-		if a.only != "boss":
+		if a.only in (None, "bots"):
 			bots(a, work, hosts, add, ana, bia, caio, done)
-		if a.only != "bots":
+		if a.only in (None, "custom"):
+			custom(a, work, hosts, add, ana, bia, done)
+		if a.only in (None, "boss"):
 			boss(a, work, hosts, add, ana, done)
 		text = bots_log.read_text()
 		assert "ALERT" not in text and "failed" not in text, text

@@ -210,6 +210,59 @@ index 2aea3f4..449d774 100644
                              self.alert(&e);
                              return TIMEOUT;
                          }
+diff --git a/rust/crates/decklight-search/src/stream_reality.rs b/rust/crates/decklight-search/src/stream_reality.rs
+index ef1b84f..fef1b1c 100644
+--- a/rust/crates/decklight-search/src/stream_reality.rs
++++ b/rust/crates/decklight-search/src/stream_reality.rs
+@@ -358,6 +358,14 @@ impl Writer {
+     }
+ }
+ 
++/// The Type of a card in a GY can be out of date in a room: when an effect that changes it there ends (Zombie World
++/// leaves the field), the server does not send the GY again. The code is still compared, and the world's Type is right.
++fn stale_in_room(row: &[i32], col: usize) -> bool {
++    const RACE: usize = 9;
++    const GRAVE: i32 = 5; // `loc_id` (`cpp/ygoenv/env.cpp`), in column 1
++    col == RACE && row[1] == GRAVE
++}
++
+ /// The world-vs-seat adoption check for a stream reality (`root_obs_equal_public_unordered`'s stream twin).
+ ///
+ /// The seat's own observation is `StreamObs`'s; an env-built world can only be compared on what the stream
+@@ -387,8 +395,9 @@ pub fn stream_obs_diff(a: &ygoenv_sys::Obs, b: &ygoenv_sys::Obs) -> Vec<String>
+         }
+     }
+     let mut out = Vec::new();
+-    cells("cards", &a.cards, &b.cards, |i| i % 21 == 19, &mut out);
+-    if let Some(i) = (0..a.cards.len()).find(|&i| i % 21 != 19 && a.cards[i] != b.cards[i]) {
++    let skip = |i: usize| i % 21 == 19 || stale_in_room(&a.cards[i / 21 * 21..], i % 21);
++    cells("cards", &a.cards, &b.cards, skip, &mut out);
++    if let Some(i) = (0..a.cards.len()).find(|&i| !skip(i) && a.cards[i] != b.cards[i]) {
+         let r = i / 21;
+         out.push(format!("row{r}: stream {:?} world {:?}", &a.cards[r * 21..r * 21 + 21], &b.cards[r * 21..r * 21 + 21]));
+     }
+@@ -425,7 +434,7 @@ pub fn root_obs_equal_stream(a: Option<&ygoenv_sys::Obs>, b: Option<&ygoenv_sys:
+         return None;
+     }
+     let cards_equal = (0..rows_cards).all(|r| {
+-        (0..CARD_COLS).all(|c| c == 19 || a.cards[r * CARD_COLS + c] == b.cards[r * CARD_COLS + c])
++        (0..CARD_COLS).all(|c| c == 19 || stale_in_room(&a.cards[r * CARD_COLS..], c) || a.cards[r * CARD_COLS + c] == b.cards[r * CARD_COLS + c])
+     });
+     if !cards_equal || a.card_mask != b.card_mask {
+         return None;
+@@ -660,6 +669,12 @@ mod tests {
+             o.global[7] -= 1;
+         });
+         assert!(root_obs_equal_stream(Some(&a), Some(&counts)).is_some());
++        // The Type of a card in a GY (`loc_id` 5), but not of one on the field (3), and not its Attribute.
++        for (loc, col, accepted) in [(5, 9, true), (3, 9, false), (5, 8, false)] {
++            let room = obs_two_options(|o| (o.cards[1], o.cards[col]) = (loc, 16));
++            let world = obs_two_options(|o| (o.cards[1], o.cards[col]) = (loc, 8));
++            assert_eq!(root_obs_equal_stream(Some(&room), Some(&world)).is_some(), accepted);
++        }
+         // Everything else is strict.
+         for f in [
+             |o: &mut Obs| o.cards[0] = 999,
 diff --git a/rust/crates/decklight-tools/src/bin/product_join.rs b/rust/crates/decklight-tools/src/bin/product_join.rs
 index a95a434..00b530c 100644
 --- a/rust/crates/decklight-tools/src/bin/product_join.rs
