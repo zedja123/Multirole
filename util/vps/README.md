@@ -53,6 +53,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro back live` | Returns to the version before |
 | `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
 | `masqpro bots live 1` | Lets players bring up to 1 bot at once to their rooms. `off` ends it |
+| `masqpro videos live on` | Lets the Discord bot make videos of replays (`/replay`). `off` ends it |
 | `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days |
 | `masqpro offsite <repository>` | Sends the last copy of each day to a private Git repository. Without a name: to the same one again |
 
@@ -82,6 +83,12 @@ restart. Then `start`, `stop`, `restart`, `update`, `back`, `status` and `backup
 `masqpro-<server>-bots`. It needs the accounts service, up to 1.5 GB of memory, and gives way to the server when the processor is busy.
 `masqpro bots <server> off` ends it, and `masqpro logs <server> bots` shows what they did. Duels against other players go on
 meanwhile.
+
+### Videos of replays
+
+`masqpro videos <server> on` starts a container that makes [videos of replays](../../videos/README.md) for the Discord bot,
+`masqpro-<server>-videos`. It needs the accounts service and up to 900 MB of memory. Turning it on or off restarts the
+accounts service and the bot for some seconds. Duels go on.
 
 ### Web address
 

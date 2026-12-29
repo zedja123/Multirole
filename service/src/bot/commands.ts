@@ -1,11 +1,16 @@
 import {
+	ApplicationCommandType,
 	ApplicationIntegrationType,
+	ContextMenuCommandBuilder,
 	InteractionContextType,
 	SlashCommandBuilder,
 	type RESTPostAPIApplicationCommandsJSONBody,
 } from "discord.js";
 import { rankings } from "../rankings.ts";
 import { formats } from "./formats.ts";
+
+/** In the menu of a message, under Apps. */
+export const MESSAGE_COMMAND = "Make replay video";
 
 // Servers that added the bot, and any conversation of a player who added it to their own account.
 function command(name: string, description: string): SlashCommandBuilder {
@@ -15,6 +20,19 @@ function command(name: string, description: string): SlashCommandBuilder {
 		.setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
 		.setContexts(InteractionContextType.Guild, InteractionContextType.PrivateChannel);
 }
+
+/** Only where the program that makes the videos runs. */
+export const replayCommands: RESTPostAPIApplicationCommandsJSONBody[] = [
+	command("replay", "Turn a replay file into a video")
+		.addAttachmentOption((option) => option.setName("file").setDescription("A .yrpX file, from the folder replay of the game").setRequired(true))
+		.toJSON(),
+	new ContextMenuCommandBuilder()
+		.setName(MESSAGE_COMMAND)
+		.setType(ApplicationCommandType.Message)
+		.setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
+		.setContexts(InteractionContextType.Guild, InteractionContextType.PrivateChannel)
+		.toJSON(),
+];
 
 export const commands: RESTPostAPIApplicationCommandsJSONBody[] = [
 	command("duel", "Challenge a player to an unrated duel in MASQPro")

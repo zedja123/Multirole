@@ -65,6 +65,7 @@ async function connect(challengeMs?: number): Promise<void> {
 		token: "fake",
 		applicationId: APPLICATION_ID,
 		rulings,
+		videos: null,
 		clientOptions: { rest: { api: discord.api } },
 		challengeMs,
 		retryMs: 50,

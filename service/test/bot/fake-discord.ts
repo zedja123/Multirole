@@ -105,6 +105,19 @@ export class FakeDiscord {
 		return this.#interaction(2, { id: "700", name, type: 1, options: list, resolved: { users } }, from);
 	}
 
+	/** /replay with a file, which is at `url`. */
+	attach(name: string, url: string, size: number, from: InteractionOptions): string {
+		const attachments = { 9: { id: "9", filename: name, url, proxy_url: url, size } };
+		return this.#interaction(2, { id: "700", name: "replay", type: 1, options: [{ name: "file", value: "9", type: 11 }], resolved: { attachments } }, from);
+	}
+
+	/** A command of the menu of a message that has these files. */
+	messageCommand(name: string, files: { filename: string; url: string; size: number }[], from: InteractionOptions): string {
+		const id = "800000000000000002";
+		const attachments = files.map((file, i) => ({ id: String(i + 1), proxy_url: file.url, ...file }));
+		return this.#interaction(2, { id: "701", name, type: 3, target_id: id, resolved: { messages: { [id]: { ...message(id), attachments } } } }, from);
+	}
+
 	button(customId: string, from: InteractionOptions): string {
 		return this.#interaction(3, { custom_id: customId, component_type: 2 }, from, message("800000000000000001"));
 	}
