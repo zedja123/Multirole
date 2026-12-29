@@ -19,7 +19,24 @@ export interface Highlight {
   score: [number, number];
 }
 
-/** Which duels are shown: those of the players with the most rating, of the last day. */
+/** The replay file of one duel of a ranked match. */
+export interface PostedReplay {
+  match: string;
+  /** From 1. */
+  duel: number;
+  duels: number;
+  number: number;
+  replay: Uint8Array<ArrayBuffer>;
+  ranking: string;
+  players: [string, string];
+  /** Name of who won this duel, or null for a draw. */
+  winner: string | null;
+}
+
+/**
+ * What of the ranked matches is shown in Discord: the replay file of every duel of the last day, and as videos some duels of
+ * the players with the most rating.
+ */
 export class Highlights {
   #db: Db;
   #replays: string;
@@ -60,13 +77,8 @@ export class Highlights {
     for (const m of matches) {
       const duel = (JSON.parse(m.details) as MatchResult).duels.findLast((d) => d.winner !== null);
       if (!duel || duel.turns < MIN_TURNS) continue;
-      let replay;
-      try {
-        replay = new Uint8Array(readFileSync(join(this.#replays, `${duel.replay}.yrpX`)));
-      } catch (e) {
-        console.error("A replay to show could not be read:", e instanceof Error ? e.message : e);
-        continue;
-      }
+      const replay = this.#read(duel.replay);
+      if (!replay) continue;
       const won = m.winner === 0;
       return {
         match: m.id,
@@ -77,6 +89,44 @@ export class Highlights {
       };
     }
     return null;
+  }
+
+  /** The files that were not posted yet, the oldest first. Without the matches of deleted accounts, like next(). */
+  replays(): PostedReplay[] {
+    const matches = this.#db
+      .prepare(
+        `select m.id, m.format, m.details, a.name as name_a, b.name as name_b
+         from matches m join accounts a on a.id = m.a join accounts b on b.id = m.b
+         where m.kind = 'ranked' and m.details is not null and m.ended > ?
+         and a.discord_id is not null and b.discord_id is not null order by m.ended`,
+      )
+      .all(this.#now() - DAY) as unknown as { id: string; format: string; details: string; name_a: string; name_b: string }[];
+    const posted = this.#db.prepare("select 1 from posted_replays where match = ? and duel = ?");
+    return matches.flatMap((m) => {
+      const duels = (JSON.parse(m.details) as Partial<MatchResult>).duels ?? [];
+      return duels.flatMap((d, i) => {
+        if (posted.get(m.id, i + 1)) return [];
+        const replay = this.#read(d.replay);
+        if (!replay) return [];
+        const players: [string, string] = [m.name_a, m.name_b];
+        const winner = d.winner === null ? null : players[d.winner];
+        return [{ match: m.id, duel: i + 1, duels: duels.length, number: d.replay, replay, ranking: m.format, players, winner }];
+      });
+    });
+  }
+
+  posted(match: string, duel: number): void {
+    this.#db.prepare("insert or ignore into posted_replays values (?, ?)").run(match, duel);
+  }
+
+  #read(number: number): Uint8Array<ArrayBuffer> | null {
+    try {
+      return new Uint8Array(readFileSync(join(this.#replays, `${number}.yrpX`)));
+    } catch (e) {
+      // A duel without moves has none.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error("A replay to show could not be read:", (e as Error).message);
+      return null;
+    }
   }
 
   /** Not shown again, also if its video fails. */

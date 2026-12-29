@@ -15,7 +15,7 @@
 #   masqpro bots <server> <number>    Lets players bring that many bots at once to their rooms. "off" ends it
 #   masqpro logs <server> bots [lines]
 #   masqpro videos <server> on        Lets the Discord bot make videos of replays (/replay). "off" ends it
-#   masqpro highlights <server> <id>  Shows up to 3 ranked duels a day as videos in the Discord channel with this id. "off" ends it
+#   masqpro highlights <server> <id>  Posts ranked replays, and up to 3 videos a day, in the Discord channel with this id. "off" ends it
 #   masqpro logs <server> videos [lines]
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>

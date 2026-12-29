@@ -13,6 +13,22 @@ export interface HighlightsConfig {
 	channel: string;
 }
 
+/** Posts the replay file of each duel that is new. "Make replay video" works on these messages. */
+export async function postReplays(client: Client, { source, channel }: HighlightsConfig): Promise<void> {
+	for (const r of source.replays()) {
+		const [a, b] = r.players.map((name) => escapeMarkdown(name));
+		const content =
+			`**${a}** vs **${b}**, ${r.ranking} ranked` +
+			(r.duels > 1 ? `, duel ${r.duel} of ${r.duels}` : "") +
+			(r.winner === null ? ". Draw." : `. ${escapeMarkdown(r.winner)} won.`);
+		await client.rest.post(Routes.channelMessages(channel), {
+			body: { content, allowed_mentions: { parse: [] } },
+			files: [{ name: `duel-${r.number}.yrpX`, data: Buffer.from(r.replay) }],
+		});
+		source.posted(r.match, r.duel);
+	}
+}
+
 /** Posts the video of one ranked duel, if it is time for one. */
 export async function postHighlight(client: Client, videos: Videos, { source, channel }: HighlightsConfig, pollMs = 10_000): Promise<void> {
 	const next = source.next();

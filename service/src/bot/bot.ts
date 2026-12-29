@@ -29,7 +29,7 @@ import { CALL_CLOSE_MS, addToCall, closeCall, createCall, leftoverCalls } from "
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
 import { MESSAGE_COMMAND, commands, replayCommands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
-import { postHighlight, type HighlightsConfig } from "./highlights.ts";
+import { postHighlight, postReplays, type HighlightsConfig } from "./highlights.ts";
 import { replay, type Waiting } from "./replay.ts";
 import { ruling, rulingComponent, suggestCards } from "./ruling.ts";
 
@@ -56,7 +56,7 @@ export interface Bot {
 
 const LADDER_SIZE = 10;
 const MAX_RETRY_MS = 5 * 60_000;
-const HIGHLIGHT_CHECK_MS = 5 * 60_000;
+const HIGHLIGHT_CHECK_MS = 60_000;
 /** Discord accepts edits through an interaction for 15 minutes. */
 const INTERACTION_MS = 14 * 60_000;
 
@@ -397,13 +397,20 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 
 	backend.onChallengeEnd((id, result) => void showResult(id, result).catch(logError));
 
-	let posting = false;
-	const highlights = setInterval(() => {
-		if (posting || !config.videos || !config.highlights || !client.isReady()) return;
-		posting = true;
-		postHighlight(client, config.videos, config.highlights, config.videoPollMs)
+	// A video takes minutes, and the files must not wait for it.
+	const busy = { files: false, video: false };
+	function post(what: keyof typeof busy, work: () => Promise<void>): void {
+		if (busy[what]) return;
+		busy[what] = true;
+		work()
 			.catch(logError)
-			.finally(() => (posting = false));
+			.finally(() => (busy[what] = false));
+	}
+	const highlights = setInterval(() => {
+		const { videos, highlights: shown } = config;
+		if (!shown || !client.isReady()) return;
+		post("files", () => postReplays(client, shown));
+		if (videos) post("video", () => postHighlight(client, videos, shown, config.videoPollMs));
 	}, config.highlightMs ?? HIGHLIGHT_CHECK_MS);
 
 	let stopped = false;

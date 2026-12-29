@@ -58,6 +58,18 @@ test("what is not shown", () => {
   assert.equal(highlights.next(), null);
 });
 
+test("the file of every ranked duel, once", () => {
+  const { highlights, match, busy } = setup();
+  match("m", 1, 1500);
+  match("challenge", 2, 1500, { kind: "challenge" });
+  busy();
+  const [file, ...more] = highlights.replays();
+  assert.equal(more.length, 0);
+  assert.deepEqual([file!.match, file!.duel, file!.number, file!.winner], ["m", 1, 1, "Bruno"]);
+  highlights.posted("m", 1);
+  assert.deepEqual(highlights.replays(), []);
+});
+
 test("nothing while people play", () => {
   const { highlights, match, busy } = setup();
   match("m", 1, 1500);
