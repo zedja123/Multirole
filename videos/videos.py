@@ -52,7 +52,11 @@ def prepare():
 		(WORK / name).symlink_to(GAME / name)
 	shutil.copytree(GAME / "config", WORK / "config")
 	for repository in ("databases", "custom"):
-		for file in sorted((CARDS / repository).glob("*.cdb")):
+		files = sorted((CARDS / repository).glob("*.cdb"))
+		if not files:
+			# Without them the cards would be grey.
+			raise Failed(f"no cards in {CARDS / repository}")
+		for file in files:
 			shutil.copy(file, expansions)
 	if (CARDS / "custom/strings.conf").exists():
 		shutil.copy(CARDS / "custom/strings.conf", expansions)
