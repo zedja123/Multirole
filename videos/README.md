@@ -24,7 +24,7 @@ A replay with a card that the server no longer has shows it without image.
 `masqpro videos <server> on` starts it, and `off` ends it. `masqpro logs <server> videos` shows how long each video took.
 
 - Memory: up to 900 MB, about 600 MB while it works. Processor: one, but it gives way to duels and bots.
-- With one free processor, a video takes about as long as it lasts.
+- A video of 155 seconds took 250 on the VPS (1.6 times as long as it lasts), and 484 MB at most.
 - Replays come from anyone, so the container has a network of its own, without the game server, and nothing secret in it.
 - Images of official cards are downloaded once from images.ygoprodeck.com and kept in the folder `videos`, which is in no
   backup and can be deleted. Replays are deleted when their video is ready, and videos 15 minutes later.
