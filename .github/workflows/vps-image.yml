@@ -1,5 +1,5 @@
 name: vps-image
-# Builds the server for the VPS (util/vps), the service beside it (service) and the bots for rooms (bots) and keeps each version in the packages of this
+# Builds the server for the VPS (util/vps), the service beside it (service), the bots for rooms (bots) and the videos of replays (videos), and keeps each version in the packages of this
 # repository, all with the same tag. It installs nothing: "masqpro update" on the VPS does.
 on:
   push:
@@ -54,6 +54,16 @@ jobs:
           docker build --label "org.opencontainers.image.source=$SOURCE" -t "$parts" multirole/bots
         fi
         docker tag "$parts" "$bots"
+        # Compiles the client, so its content is that of both repositories. Everything in MASQPro that the build reads.
+        client=$(git -C masqpro rev-parse HEAD:gframe HEAD:irrlicht HEAD:ocgcore HEAD:travis HEAD:sfAudio HEAD:premake5.lua | git hash-object --stdin | cut -c1-12)
+        parts_videos="ghcr.io/${OWNER,,}/masqpro-videos:parts-$(git -C multirole rev-parse HEAD:videos | cut -c1-12)-$client"
+        videos="ghcr.io/${OWNER,,}/masqpro-videos:$tag"
+        if ! docker pull -q "$parts_videos"; then
+          docker build --build-context masqpro=masqpro --label "org.opencontainers.image.source=$SOURCE" -t "$parts_videos" multirole/videos
+        fi
+        docker tag "$parts_videos" "$videos"
+        docker push "$parts_videos"
+        docker push "$videos"
         docker push "$service"
         docker push "$parts"
         docker push "$bots"

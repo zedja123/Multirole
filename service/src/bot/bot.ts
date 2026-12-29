@@ -24,21 +24,26 @@ import {
 import { BackendError, type BotBackend, type ChallengeResult } from "../bot-backend.ts";
 import { rankings } from "../rankings.ts";
 import type { Rulings } from "../rulings.ts";
+import type { Videos } from "../videos.ts";
 import { CALL_CLOSE_MS, addToCall, closeCall, createCall, leftoverCalls } from "./call.ts";
 import { CHALLENGE_MINUTES, buttonId, parseButtonId, type Challenge } from "./challenge.ts";
-import { commands } from "./commands.ts";
+import { MESSAGE_COMMAND, commands, replayCommands } from "./commands.ts";
 import { findFormat, formats } from "./formats.ts";
+import { replay, type Waiting } from "./replay.ts";
 import { ruling, rulingComponent, suggestCards } from "./ruling.ts";
 
 export interface BotConfig {
 	token: string;
 	applicationId: string;
 	rulings: Rulings;
+	/** Null without the program that makes them: then the bot has no command for it. */
+	videos: Videos | null;
 	/** Only the tests change these. */
 	clientOptions?: Partial<ClientOptions>;
 	challengeMs?: number;
 	callCloseMs?: number;
 	retryMs?: number;
+	videoPollMs?: number;
 }
 
 export interface Bot {
@@ -70,6 +75,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 	/** Accepted challenges that have not ended, by room. */
 	const playing = new Map<string, { challenge: Challenge; accepted: ButtonInteraction; call?: VoiceChannel }>();
 	const closing = new Set<NodeJS.Timeout>();
+	const waitingForVideo: Waiting = new Set();
 
 	function close(challenge: Challenge): void {
 		const entry = open.get(challenge.challenger);
@@ -346,6 +352,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		ladder,
 		ruling: (interaction) => ruling(config.rulings, interaction),
 		masqpro: links,
+		...(config.videos && { replay: (interaction) => replay(config.videos!, waitingForVideo, interaction, config.videoPollMs) }),
 	};
 
 	function createClient(): Client {
@@ -357,6 +364,8 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 		});
 		created.on(Events.InteractionCreate, (interaction) => {
 			if (interaction.isChatInputCommand()) handlers[interaction.commandName]?.(interaction).catch(logError);
+			else if (interaction.isMessageContextMenuCommand() && interaction.commandName === MESSAGE_COMMAND && config.videos)
+				replay(config.videos, waitingForVideo, interaction, config.videoPollMs).catch(logError);
 			else if (interaction.isAutocomplete()) suggestCards(config.rulings, interaction).catch(logError);
 			else if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith("ruling-"))
 				rulingComponent(config.rulings, interaction).catch(logError);
@@ -376,7 +385,7 @@ export async function startBot(backend: BotBackend, config: BotConfig): Promise<
 				activities: [{ name: "status", type: ActivityType.Custom, state: "/duel to challenge a player" }],
 			});
 			// Replaces the whole list, so commands removed from the code disappear from Discord too.
-			ready.application.commands.set(commands).catch(logError);
+			ready.application.commands.set(config.videos ? [...commands, ...replayCommands] : commands).catch(logError);
 		});
 		return created;
 	}

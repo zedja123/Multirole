@@ -1,0 +1,8 @@
+{
+	"repos": [],
+	"urls": [
+		{ "url": "https://images.ygoprodeck.com/images/cards/{}.jpg", "type": "pic" },
+		{ "url": "https://images.ygoprodeck.com/images/cards_cropped/{}.jpg", "type": "field" }
+	],
+	"servers": []
+}

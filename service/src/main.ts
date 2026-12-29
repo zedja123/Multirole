@@ -2,6 +2,7 @@ import { startBot } from "./bot/index.ts";
 import { loadConfig } from "./config.ts";
 import { Rulings } from "./rulings.ts";
 import { startService } from "./service.ts";
+import { Videos } from "./videos.ts";
 
 const config = loadConfig();
 const service = await startService(config);
@@ -15,6 +16,7 @@ const bot = rulings
       token: config.discord.token,
       applicationId: config.discord.id,
       rulings,
+      videos: config.videosUrl ? new Videos(config.videosUrl) : null,
       clientOptions: { rest: { api: `${config.discord.url}/api` } },
     })
   : null;

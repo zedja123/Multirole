@@ -13,6 +13,8 @@ export interface Config {
   multirole: { url: string; key: string };
   /** Address of the bots for rooms (bots/), or nothing without them. */
   botsUrl: string;
+  /** Address of the program that makes videos of replays (videos/), or nothing without it. */
+  videosUrl: string;
   discord: { id: string; secret: string; token: string; url: string; cdn: string };
   /** Site of the official rulings, and the file that keeps what was read there. */
   rulings: { url: string; cache: string };
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       key: existsSync(keyFile) ? readFileSync(keyFile, "utf8").trim() : "",
     },
     botsUrl: env.BOTS_URL || "",
+    videosUrl: env.VIDEOS_URL || "",
     discord: {
       id: env.DISCORD_APP_ID || "",
       secret: env.DISCORD_CLIENT_SECRET || "",

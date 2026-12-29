@@ -14,3 +14,7 @@ CMD ["node", "service.mjs"]
 FROM node:24-alpine AS bots
 WORKDIR /bots
 CMD ["sh", "-c", "echo $(cat /cards/card), $MAX_BOTS bots; exec sleep 1000"]
+
+FROM node:24-alpine AS videos
+WORKDIR /videos
+CMD ["sh", "-c", "cat /cards/card; exec node -e 'require(`http`).createServer((q, r) => r.end(`videos answer`)).listen(8091)'"]
