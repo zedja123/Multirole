@@ -55,7 +55,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro bots live 1` | Lets players bring up to 1 bot at once to their rooms. `off` ends it |
 | `masqpro videos live on` | Lets the Discord bot make videos of replays (`/replay`). `off` ends it |
 | `masqpro highlights live <channel id>` | Posts ranked replays, and some as videos, in that Discord channel. `off` ends it |
-| `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days |
+| `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days. Last, [`masqpro-hd`](masqpro-hd) (copy it beside `masqpro`) gets the HD images of new cards |
 | `masqpro offsite <repository>` | Sends the last copy of each day to a private Git repository. Without a name: to the same one again |
 
 `test` instead of `live` does the same for the test server.
@@ -101,7 +101,7 @@ Sign-in needs HTTPS, so it needs a domain or subdomain whose A record is the IP 
    certificate and renews it.
 3. Add `https://play.example.com/signin/callback` to the redirects of the Discord application.
 
-The `.jpg` files in `cards/images`, the card images for Domain duels, are at `https://play.example.com/cards/`, and the `.jpg` files in `hd`, the HD card pack (`tools/hd_images` in MASQPro), at `https://play.example.com/hd/`. The `.apk`, `.zip`, `.exe`, `.deb`, `.AppImage`, `.dmg` and `.ipa` files in `download` are at `https://play.example.com/download/`. `masqpro web stop` turns the address off. One domain
+The `.jpg` files in `cards/images`, the card images for Domain duels, are at `https://play.example.com/cards/`, and the `.jpg` files in `hd`, the HD card pack ([`masqpro-hd`](masqpro-hd): copy it beside `masqpro` and run it once by hand, then `masqpro backup` runs it every day), at `https://play.example.com/hd/`. The `.apk`, `.zip`, `.exe`, `.deb`, `.AppImage`, `.dmg` and `.ipa` files in `download` are at `https://play.example.com/download/`. `masqpro web stop` turns the address off. One domain
 serves one server: the command moves it when it is used with the other server.
 
 `test/vps/masqpro_test.sh` tests these commands with stand-ins, on a machine with Docker and no real server.

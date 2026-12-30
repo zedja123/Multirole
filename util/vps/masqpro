@@ -20,7 +20,8 @@
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
 #   masqpro web stop
-#   masqpro backup                    Copies settings, replays and accounts. First takes the names out of old replays
+#   masqpro backup                    Copies settings, replays and accounts. First takes the names out of old replays,
+#                                     then gets the HD images of new cards
 #   masqpro offsite [<repository>]    Sends the last copy of each day to a private Git repository
 #
 # <server> is "live" or "test". The accounts service, with the Discord bot, runs beside a server
@@ -574,6 +575,19 @@ backup() {
 	[[ -z $failed ]] || die "The accounts are NOT in this copy:$failed"
 	[[ $names != failed ]] || die "The copy is complete, but some old replays still have the names of the players."
 	[[ $names != missing ]] || echo "Old replays keep the names of the players: masqpro-names is not beside masqpro." >&2
+	hd_images
+}
+
+# Gets the images of the new cards, once the HD card pack was copied here by hand. The copy above stands either way.
+hd_images() {
+	local script
+	script=$(dirname "$(realpath "$0")")/masqpro-hd
+	compgen -G "$ROOT/hd/*.jpg" >/dev/null || return 0
+	if [[ -x $script ]]; then
+		"$script" "$ROOT/hd" || echo "The HD card images were not all copied. The next backup tries again." >&2
+	else
+		echo "No new HD card images: masqpro-hd is not beside masqpro." >&2
+	fi
 }
 
 # Keeps the last copy of each of the last days in a private Git repository. It first gets what is there, so that a new
