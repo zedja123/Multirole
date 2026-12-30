@@ -14,8 +14,8 @@ RUN ./travis/install-premake5.sh && ./travis/dependencies.sh && ./travis/build.s
 
 # Pictures, fonts, sound effects and the skin come from the package for players.
 FROM ubuntu:24.04 AS game
-ARG RELEASE=1.0.20
-ARG SHA256=cc969def8b1ca27287a5eb18cbfb14b4de70adfec2c83fbd983dfe7167ae1d1c
+ARG RELEASE=1.0.21
+ARG SHA256=fbffea8f9443e5a81bc1340e684eafaa76ac4f819212683a8d891efd3699f58c
 ADD --checksum=sha256:${SHA256} https://github.com/zedja123/MASQPro/releases/download/${RELEASE}/MASQPro-linux.deb /masqpro.deb
 RUN dpkg-deb -x /masqpro.deb /deb && mkdir /game && cd /deb/usr/lib/masqpro/game && \
 	cp -r cacert.pem config fonts lflists skin textures /game/ && mkdir /game/sound && cp sound/*.wav sound/CREDITS.md /game/sound/ && rm -f /game/config/user_configs.json
