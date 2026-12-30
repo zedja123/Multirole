@@ -21,7 +21,7 @@ PAUSE = 0.2
 
 
 def get(url):
-    request = urllib.request.Request(url, headers={'User-Agent': 'MASQPro-image-copy'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'image-copy/1.0'})
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read()
 
