@@ -15,6 +15,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
   paper or scissors by chance, and goes on without the search if that fails. It lends the
   texts of the cards to the policy instead of copying them for every step. The bot keeps the Xyz Materials in mind, which our server does
   not list again after each change, and the engine of the search puts them in the order of the real duel.
+  When only the opponent may look at cards of a Deck, the search accepts that our server does not tell the bot.
 - `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
   (`--deck-refills`).
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
