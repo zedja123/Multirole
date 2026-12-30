@@ -20,7 +20,10 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
   (`--deck-refills`).
 - `wiccanthrope.tar.xz`: the policy that was trained for the Wiccanthrope deck, and the texts of the custom cards
   (`join_cards.py` adds them to the official ones). To replace it, use the same file names: `policy.onnx`, `card_proj.onnx`,
-  `unknown.npy`, `cards.npz`. Custom cards made after it still work, but the bots do not understand their text.
+  `unknown.npy`, `cards.npz`. Custom cards made after it still work, but the bots do not understand their text
+  until it is in `custom_texts.npz`.
+- `custom_texts.npz`: the texts of the custom cards that are newer than that policy (Zerg). `embed_texts.py` makes it; run it again after a
+  text of these cards changes. The policy was not trained with these cards: it only compares their texts with those that it knows.
 
 ## Settings
 
