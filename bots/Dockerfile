@@ -34,22 +34,23 @@ RUN mkdir -p /decklight/nets && cd /decklight && \
 	cp -r /src/data/cache/onnx/ppoB40 nets/base
 
 FROM python:3.13-slim-trixie AS data
-RUN pip install -q --no-cache-dir onnxruntime==1.31.1
+RUN pip install -q --no-cache-dir onnxruntime==1.31.1 onnx==1.24.0
 COPY --from=build /decklight /decklight
 COPY --from=build /src/data/cards/emb/qwen3-0.6b-d512.npz /official.npz
-COPY wiccanthrope.tar.xz join_cards.py /
+COPY wiccanthrope.tar.xz join_cards.py compress_policy.py /
 # The trained parts replace those of the usual bot.
 RUN cp -r /decklight/nets/base /decklight/nets/wiccanthrope && \
 	python -c "import tarfile; tarfile.open('/wiccanthrope.tar.xz').extractall('/decklight/nets/wiccanthrope', filter='data')" && \
 	mv /decklight/nets/wiccanthrope/cards.npz /custom.npz && \
 	python /join_cards.py /official.npz /custom.npz /decklight/cards.npz && \
 	cp /usr/local/lib/python3.13/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 /decklight/libonnxruntime.so
+COPY custom_onnx /decklight/nets/base
+RUN python /compress_policy.py /decklight/nets/*/policy.onnx
 
 FROM python:3.13-slim-trixie
 COPY --from=data /decklight /decklight
 WORKDIR /bots
 COPY play.py one_opponent.py bots.json decklight.patch ./
 COPY decks decks
-COPY custom_onnx /decklight/nets/base
 EXPOSE 8090
 CMD ["python", "-u", "play.py"]

@@ -29,8 +29,8 @@ DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
 CARDS = Path(os.environ.get("CARDS", "/cards"))  # The folder "sync" of the server.
 SERVER, SERVER_PORT = os.environ.get("GAME_SERVER", "server:7911").rsplit(":", 1)
 MAX_BOTS = int(os.environ.get("MAX_BOTS", 1))
-# The search thinks for at most a minute in each turn. See README.md.
-OPTIONS = os.environ.get("BOT_OPTIONS", "--search-budget 60 --think 0.2,0.6").split()
+# The search thinks for at most two minutes in each turn. See README.md.
+OPTIONS = os.environ.get("BOT_OPTIONS", "--search-budget 120 --think 0.2,0.6").split()
 LOAD_SECONDS, GAME_SECONDS = 90, 3 * 3600
 MAX_BODY = 1 << 16
 # Where the server keeps the replays against bots. What the bot did in them goes there too. Nothing is kept without it.
