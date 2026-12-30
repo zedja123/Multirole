@@ -210,6 +210,56 @@ index 2aea3f4..449d774 100644
                              self.alert(&e);
                              return TIMEOUT;
                          }
+diff --git a/rust/crates/decklight-onnx/src/lib.rs b/rust/crates/decklight-onnx/src/lib.rs
+index aef4729..2a7846e 100644
+--- a/rust/crates/decklight-onnx/src/lib.rs
++++ b/rust/crates/decklight-onnx/src/lib.rs
+@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
+ use std::sync::OnceLock;
+ 
+ use ndarray::{Array2, Array3, ArrayD, IxDyn};
+-use ort::session::Session;
+-use ort::value::Tensor;
++use ort::session::{Session, SessionInputValue};
++use ort::value::{Tensor, TensorRef};
+ use serde_json::Value;
+ use sha2::Digest;
+ use ygoenv_sys::Obs;
+@@ -473,7 +473,7 @@ impl OnnxNets {
+         let inputs = if is_policy { &self.policy_inputs } else { &self.value_inputs };
+         let logging = io_log.is_some();
+         let mut hasher = sha2::Sha256::new();
+-        let mut all: Vec<(String, ort::value::DynValue)> = Vec::new();
++        let mut all: Vec<(String, SessionInputValue)> = Vec::new();
+         for name in inputs {
+             let v: ort::value::DynValue = match name.as_str() {
+                 "cards" => {
+@@ -522,18 +522,21 @@ impl OnnxNets {
+                     Tensor::from_array(a).map_err(|e| e.to_string())?.into_dyn()
+                 }
+                 "text" => {
+-                    let a = text.clone().into_dyn();
+                     if logging {
+                         // The table is large and constant; bind its shape and precomputed digest instead of
+                         // re-hashing ~15 MB per call (the Python oracle does the same).
+-                        hash_head(&mut hasher, name, 3, a.shape());
++                        hash_head(&mut hasher, name, 3, text.shape());
+                         hasher.update(if is_policy { self.text_sha } else { self.text_value_sha });
+                     }
+-                    Tensor::from_array(a).map_err(|e| e.to_string())?.into_dyn()
++                    // Lent, not copied: it is large, and the search calls the net for every step.
++                    let data = text.as_slice().ok_or("the table of texts is not contiguous")?;
++                    let v = TensorRef::from_array_view(([text.nrows(), text.ncols()], data)).map_err(|e| e.to_string())?;
++                    all.push((name.clone(), v.into()));
++                    continue;
+                 }
+                 other => return Err(format!("{other} not supplied by the Rust obs")),
+             };
+-            all.push((name.clone(), v));
++            all.push((name.clone(), v.into()));
+         }
+         let output = if is_policy { self.policy_output.clone() } else { self.value_output.clone() };
+         let outs = sess.run(all).map_err(|e| e.to_string())?;
 diff --git a/rust/crates/decklight-search/src/stream_reality.rs b/rust/crates/decklight-search/src/stream_reality.rs
 index ef1b84f..fef1b1c 100644
 --- a/rust/crates/decklight-search/src/stream_reality.rs

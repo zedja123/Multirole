@@ -8,10 +8,12 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
   that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
+- `compress_policy.py`: stores the weights of the policies in 8 bits when the image is built, which makes the search about twice as fast.
 - `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 to 4 players.
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
   other Summons in place of the usual ones, accepts another duel after a single one, writes down what its search weighed, chooses rock,
-  paper or scissors by chance, and goes on without the search if that fails. The bot keeps the Xyz Materials in mind, which our server does
+  paper or scissors by chance, and goes on without the search if that fails. It lends the
+  texts of the cards to the policy instead of copying them for every step. The bot keeps the Xyz Materials in mind, which our server does
   not list again after each change, and the engine of the search puts them in the order of the real duel.
 - `Dockerfile`: also takes how a bot counts a Deck that the rules refill from another commit of the fork (`REFILLS`). Bosses play with it
   (`--deck-refills`).
@@ -26,11 +28,11 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `GAME_SERVER` | Address of the rooms. Default: `server:7911` |
 | `CARDS` | The folder `sync` of that server, only read. Default: `/cards`. The bot must have the same cards and scripts |
 | `MAX_BOTS` | Most bots at once. Default: 1 |
-| `BOT_OPTIONS` | Options of the program. Default: `--search-budget 60 --think 0.2,0.6`: at most 60 seconds of search in each turn, and a little pause before each choice. Without the search: `--conf-skip 0 --think 0.2,0.6` |
+| `BOT_OPTIONS` | Options of the program. Default: `--search-budget 120 --think 0.2,0.6`: at most 120 seconds of search in each turn, and always less than the clock of the room minus 60, and a little pause before each choice. Without the search: `--conf-skip 0 --think 0.2,0.6` |
 | `RECORDS` | Folder for what the bots did, beside the replays of the server (see [docs/bots.md](../docs/bots.md)). Without it, nothing is kept |
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
-With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
+With the search, a bot takes a whole processor while it thinks: about 1 to 10 seconds for each move that it is not sure of. It needs up to 560 MB.
 A boss plays without the search, because the search does not know its rules.
 
 The search repeats the duel in a second engine, whose scripts are written in Rust. If it can't come to the same position, the policy plays
