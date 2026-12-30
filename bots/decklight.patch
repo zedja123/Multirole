@@ -554,7 +554,7 @@ index 5bb936a..9f71a6f 100644
      fn history_rows_are_14_ints_with_actor_and_public() {
          let mut st = state();
 diff --git a/third_party/tsoj-belief/bot/belief/replay/step.rs b/third_party/tsoj-belief/bot/belief/replay/step.rs
-index 9ce512b..726bb1c 100644
+index 9ce512b..24c9993 100644
 --- a/third_party/tsoj-belief/bot/belief/replay/step.rs
 +++ b/third_party/tsoj-belief/bot/belief/replay/step.rs
 @@ -159,7 +159,11 @@ pub fn same_observed(std_core: bool, viewer: u32, item: &ObsItem, got: &Msg) ->
@@ -570,7 +570,20 @@ index 9ce512b..726bb1c 100644
          }
          (Msg::ConfirmCards { player, .. }, Msg::ConfirmCards { player: rp, cards }) if player != rp => {
              // (the two cores address a set confirmation differently; compare what the observed
-@@ -181,6 +185,44 @@ pub fn card_codes(duel: &RDuel) -> HashMap<u32, u32> {
+@@ -171,6 +175,12 @@ pub fn same_observed(std_core: bool, viewer: u32, item: &ObsItem, got: &Msg) ->
+     }
+ }
+ 
++/// A reveal that a room server sends to the opponent alone: the cards are in a Deck (by the first card, as
++/// EDOPro and Multirole do it).
++fn private_deck_reveal(m: &Msg, viewer: u32) -> bool {
++    matches!(m, Msg::ConfirmCards { player, cards } if *player as u32 != viewer && cards.first().is_some_and(|c| c.loc as u32 & LOCATION_DECK != 0))
++}
++
+ /// Where every card is: id -> (player, location, index, code) (read_guided._where).
+ pub fn where_cards(duel: &RDuel) -> Where {
+     duel.all_cards().into_iter().filter(|e| e[3] == 0 && e[5] != 0).map(|e| (e[5], (e[0], e[1], e[2], e[4]))).collect()
+@@ -181,6 +191,44 @@ pub fn card_codes(duel: &RDuel) -> HashMap<u32, u32> {
      duel.all_cards().into_iter().filter(|e| e[3] == 0 && e[5] != 0).map(|e| (e[5], e[4])).collect()
  }
  
@@ -615,7 +628,7 @@ index 9ce512b..726bb1c 100644
  impl BeliefReplay {
      pub fn loc_map(&self, duel: &RDuel) -> LocMap {
          LocMap::new(&duel.all_cards(), &duel.shuffle_plan)
-@@ -220,10 +262,12 @@ impl BeliefReplay {
+@@ -220,10 +268,12 @@ impl BeliefReplay {
          if g == 0 {
              return false;
          }
@@ -629,7 +642,7 @@ index 9ce512b..726bb1c 100644
                  break;
              }
              if same_observed(self.std_core, self.viewer, &self.items[j], o) {
-@@ -284,6 +328,10 @@ impl BeliefReplay {
+@@ -284,6 +334,10 @@ impl BeliefReplay {
          let mut j = self.pos;
          while j < self.items.len().min(self.pos + 16) {
              let ObsItem::Msg(m) = &self.items[j] else { break };
@@ -640,7 +653,7 @@ index 9ce512b..726bb1c 100644
              let Msg::Move { to: t2, reason: r2, .. } = m else { break };
              if r2 != reason || t2.con != to.con || t2.loc != to.loc || t2.seq != to.seq {
                  break;
-@@ -598,6 +646,7 @@ impl BeliefReplay {
+@@ -598,6 +652,7 @@ impl BeliefReplay {
              // (a group operation's run of moves inside a hidden pile: its arrangement after the run,
              // taken from the stream -- the two cores send those moves in different orders)
              let mut runs: Vec<PileRun> = if self.std_core && self.depth == 0 { self.pending_runs(duel) } else { Vec::new() };
@@ -648,7 +661,17 @@ index 9ce512b..726bb1c 100644
              let status = duel.process();
              if self.on_process_active() {
                  self.on_process(duel);
-@@ -780,6 +829,11 @@ impl BeliefReplay {
+@@ -761,6 +816,9 @@ impl BeliefReplay {
+                     }
+                 }
+                 let matches_item = same_observed(self.std_core, self.viewer, &self.items[self.pos], &o);
++                if !matches_item && self.std_core && private_deck_reveal(m, self.viewer) {
++                    continue; // (the opponent looks at cards of a Deck: the server tells the viewer nothing)
++                }
+                 if !matches_item && !self.match_unordered_hint(&o) && !self.match_unordered_move(&o) {
+                     if self.lenient && self.depth == 0 {
+                         if !self.realign(&o) {
+@@ -780,6 +838,11 @@ impl BeliefReplay {
                  {
                      r.done[k] = true;
                  }
@@ -660,7 +683,7 @@ index 9ce512b..726bb1c 100644
                  self.advance()?;
                  if let Msg::Win { .. } = o {
                      check_forced(self, &msgs)?;
-@@ -793,6 +847,7 @@ impl BeliefReplay {
+@@ -793,6 +856,7 @@ impl BeliefReplay {
                      return Ok(());
                  }
              }
