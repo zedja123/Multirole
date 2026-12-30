@@ -32,7 +32,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `RECORDS` | Folder for what the bots did, beside the replays of the server (see [docs/bots.md](../docs/bots.md)). Without it, nothing is kept |
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |
 
-With the search, a bot takes a whole processor while it thinks: 2 to 15 seconds for each move that it is not sure of. It needs up to 560 MB.
+With the search, a bot takes a whole processor while it thinks: about 1 to 10 seconds for each move that it is not sure of. It needs up to 560 MB.
 A boss plays without the search, because the search does not know its rules.
 
 The search repeats the duel in a second engine, whose scripts are written in Rust. If it can't come to the same position, the policy plays
