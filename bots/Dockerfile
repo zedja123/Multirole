@@ -20,7 +20,7 @@ RUN git fetch -q origin "$REFILLS" && \
 	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
 # The second engine, in which the search repeats the duel, because the patch changes it too. 7 minutes with 4 processors and 16 GB.
 # Its scripts are in Rust: those of our custom cards are translations. play.py leaves out the cards that changed since.
-ARG CUSTOM_CARDS=fb00c849e0bc2968b6aed9bc7908b6ea496dd429
+ARG CUSTOM_CARDS=03bc6d8c59105e6704704bc20fbc12926c35b5e0
 RUN git init -q /custom && git -C /custom fetch -q --depth 1 https://github.com/zedja123/ZedjaCustomCards "$CUSTOM_CARDS" && \
 	git -C /custom checkout -q FETCH_HEAD && cp /custom/rust/c*.rs third_party/ygopro-core-rust/ygo-cards/src/cards/
 RUN bash scripts/dev/fetch_highs.sh && \
@@ -37,12 +37,12 @@ FROM python:3.13-slim-trixie AS data
 RUN pip install -q --no-cache-dir onnxruntime==1.31.1 onnx==1.24.0
 COPY --from=build /decklight /decklight
 COPY --from=build /src/data/cards/emb/qwen3-0.6b-d512.npz /official.npz
-COPY wiccanthrope.tar.xz join_cards.py compress_policy.py /
+COPY wiccanthrope.tar.xz custom_texts.npz join_cards.py compress_policy.py /
 # The trained parts replace those of the usual bot.
 RUN cp -r /decklight/nets/base /decklight/nets/wiccanthrope && \
 	python -c "import tarfile; tarfile.open('/wiccanthrope.tar.xz').extractall('/decklight/nets/wiccanthrope', filter='data')" && \
 	mv /decklight/nets/wiccanthrope/cards.npz /custom.npz && \
-	python /join_cards.py /official.npz /custom.npz /decklight/cards.npz && \
+	python /join_cards.py /official.npz /custom.npz /custom_texts.npz /decklight/cards.npz && \
 	cp /usr/local/lib/python3.13/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 /decklight/libonnxruntime.so
 COPY custom_onnx /decklight/nets/base
 RUN python /compress_policy.py /decklight/nets/*/policy.onnx
