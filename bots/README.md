@@ -47,7 +47,7 @@ to do, and after 3 hours.
 
 ## Licenses
 
-decklight is under the AGPL-3.0, and its trained policies under CC BY 4.0. The image has its license and notices in `/decklight`.
+decklight and its release, trained policies included, are under the AGPL-3.0. The image has its license and notices in `/decklight`.
 The source is the commit in the `Dockerfile` with `decklight.patch`.
 
 ## Tests
