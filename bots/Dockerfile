@@ -48,9 +48,11 @@ COPY custom_onnx /decklight/nets/base
 RUN python /compress_policy.py /decklight/nets/*/policy.onnx
 
 FROM python:3.13-slim-trixie
+# For install_model.py, which prepares models on the machine that plays.
+RUN pip install -q --no-cache-dir onnxruntime==1.31.1 onnx==1.24.0
 COPY --from=data /decklight /decklight
 WORKDIR /bots
-COPY play.py one_opponent.py bots.json decklight.patch ./
+COPY play.py one_opponent.py install_model.py compress_policy.py bots.json decklight.patch ./
 COPY decks decks
 EXPOSE 8090
 CMD ["python", "-u", "play.py"]

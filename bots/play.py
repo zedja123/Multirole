@@ -6,6 +6,7 @@
 """
 import collections
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -22,10 +23,13 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import install_model
 import one_opponent
 
 HERE = Path(__file__).parent
 DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
+# Models installed beside the image with install_model.py.
+MODELS = Path(os.environ.get("MODELS", "/models"))
 CARDS = Path(os.environ.get("CARDS", "/cards"))  # The folder "sync" of the server.
 SERVER, SERVER_PORT = os.environ.get("GAME_SERVER", "server:7911").rsplit(":", 1)
 MAX_BOTS = int(os.environ.get("MAX_BOTS", 1))
@@ -48,12 +52,44 @@ def read_deck(path):
 	return deck
 
 
-def load_bots():
+def image_bots():
 	data = json.loads((HERE / "bots.json").read_text())
-	return {b["id"]: b | read_deck(HERE / "decks" / f"{b['id']}.ydk") for b in data["bots"]}, data["spares"]
+	bots = {b["id"]: b | read_deck(HERE / "decks" / f"{b['id']}.ydk") for b in data["bots"]}
+	for b in bots.values():
+		model = b.get("model", "base")
+		b.update(model=model, net=DECKLIGHT / "nets" / model, emb=DECKLIGHT / "cards.npz")
+	return bots, data["spares"]
 
 
-BOTS, SPARES = load_bots()
+BOTS, SPARES = image_bots()
+
+
+@functools.cache
+def base_stamp():
+	return install_model.base_stamp()
+
+
+def load_bots():
+	"""The bots of the image, with the installed models in their place or beside them. Read each time, so that an
+	install counts at once. A duel that goes on keeps the files of its version."""
+	bots = dict(BOTS)
+	for folder in sorted(MODELS.glob("*")) if MODELS.is_dir() else ():
+		bot = folder.name
+		try:
+			if not (folder / "current").is_symlink():
+				continue
+			version = folder / os.readlink(folder / "current")
+			if json.loads((version / "stamp.json").read_text())["base"] != base_stamp():
+				log(f"{bot} {version.name} was built for another image: run install_model.py refresh")
+				continue
+			b = bots.get(bot, {"id": bot, "name": install_model.bot_name(bot)})
+			if (version / "source/deck.ydk").exists():
+				b = b | read_deck(version / "source/deck.ydk")
+			assert b.get("main"), "it has no deck"
+			bots[bot] = b | {"model": f"{bot}@{version.name}", "net": version / "net", "emb": version / "cards.npz"}
+		except (AssertionError, KeyError, ValueError, OSError) as e:
+			log(f"can't use the model of {bot}:", repr(e))
+	return bots
 
 
 def log(*what):
@@ -146,7 +182,7 @@ class Game:
 			(folder / "root" / name).symlink_to(target)
 		return [DECKLIGHT / "product_join", *self.record(), "--host", server[0], "--port", server[1], "--roomid", r["room"], "--password", r["ticket"],
 		        "--name", r["name"], "--deck", deck, "--seed", secrets.randbelow(1 << 31),
-		        "--onnx", DECKLIGHT / "nets" / self.bot.get("model", "base"), "--s1-table", DECKLIGHT / "s1_lookup.json",
+		        "--onnx", self.bot["net"], "--s1-table", DECKLIGHT / "s1_lookup.json",
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
 		        "--extra-dir", CARDS / "custom", "--stale-cards-ok", "--record-dir", folder, "--no-stream-record",
 		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS,
@@ -157,7 +193,7 @@ class Game:
 		"""Writes which bot plays, and gives the option with which it writes down its choices. Duels go on without it."""
 		if not RECORDS:
 			return ()
-		r, model = self.request, self.bot.get("model", "base")
+		r = self.request
 		name = f"{r['room']}-{self.id}"
 		version = DECKLIGHT / "VERSION"
 		try:
@@ -165,7 +201,7 @@ class Game:
 			(RECORDS / f"{name}.bot.json").write_text(json.dumps({
 				"room": r["room"], "time": int(time.time()), "bot": self.bot["id"], "boss": self.bot.get("boss", False),
 				"account": r["owner"],  # A number that only the accounts service can turn into a player.
-				"main": r["main"], "side": r["side"], "model": model, "modelHash": model_hash(DECKLIGHT / "nets" / model),
+				"main": r["main"], "side": r["side"], "model": self.bot["model"], "modelHash": model_hash(self.bot["net"]),
 				"decklight": version.read_text().strip() if version.exists() else "", "patch": hashlib.sha256((HERE / "decklight.patch").read_bytes()).hexdigest()[:16],
 				"options": OPTIONS, "image": os.environ.get("MASQPRO_IMAGE", "")}))
 		except OSError as e:
@@ -188,7 +224,7 @@ class Game:
 						[str(x) for x in self.command(Path(folder), server)], cwd=folder, text=True, errors="replace",
 						stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						env=os.environ | {"YGO_OCGCORE_RS": str(DECKLIGHT / "libocgcore_rs.so"), "YGO_CAPI_RS": str(DECKLIGHT / "libygoenv_capi_rs.so"),
-						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(DECKLIGHT / "cards.npz"),
+						                  "ORT_DYLIB_PATH": str(DECKLIGHT / "libonnxruntime.so"), "YGO_EMB": str(self.bot["emb"]),
 						                  "YGO_RS_CDB_DIR": f"{folder}/root/external/BabelCDB", "YGO_ROOT": f"{folder}/root",
 						                  "DL_OBS_DIFF": "1"})  # It says why a search failed.
 				joined, end = threading.Event(), []
@@ -282,7 +318,7 @@ def check(r):
 	assert type(r["room"]) is int and 0 < r["room"] < 1 << 32
 	assert re.fullmatch(r"[\w-]{16,19}", r["ticket"], re.A) and re.fullmatch(r"Bot [\w -]{1,15}|Boss [\w -]{1,14}", r["name"], re.A)
 	assert isinstance(r["owner"], str) and codes(r["main"]) and codes(r["side"])
-	return BOTS[r["bot"]]
+	return load_bots()[r["bot"]]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -299,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
 	def do_GET(self):
 		if self.path != "/bots":
 			return self.answer(404, {"error": "not_found"})
-		self.answer(200, {"bots": [{"id": b["id"], "name": b["name"], "boss": b.get("boss", False), "main": b["main"] + b["extra"], "side": b["side"]} for b in BOTS.values()],
+		self.answer(200, {"bots": [{"id": b["id"], "name": b["name"], "boss": b.get("boss", False), "main": b["main"] + b["extra"], "side": b["side"]} for b in load_bots().values()],
 		                  "spares": SPARES})
 
 	def do_POST(self):
@@ -330,7 +366,7 @@ def main():
 		sys.exit(0)
 	signal.signal(signal.SIGTERM, end)
 	signal.signal(signal.SIGINT, end)
-	log(f"{len(BOTS)} bots on port {port}, {MAX_BOTS} at once, for {SERVER}:{SERVER_PORT}")
+	log(f"{len(load_bots())} bots on port {port}, {MAX_BOTS} at once, for {SERVER}:{SERVER_PORT}")
 	server.serve_forever()
 
 

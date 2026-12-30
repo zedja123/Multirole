@@ -8,6 +8,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `bots.json` and `decks/`: the bots. A name has up to 15 letters, digits, spaces or hyphens. `spares` replace, in this order, the cards
   that the ban list of a room takes out of a deck, so the decks do not have to follow every list. `"boss": true`: a boss, which plays its
   deck in any case; its name has up to 14 characters, and its Skill card is in its Main Deck. See [docs/bots.md](../docs/bots.md).
+- `install_model.py`: installs a model beside the image. See [Models](#models-beside-the-image).
 - `compress_policy.py`: stores the weights of the policies in 8 bits when the image is built, which makes the search about twice as fast.
 - `one_opponent.py`: shows a boss one opponent at a time in the rooms for 2 to 4 players.
 - `decklight.patch`: our changes to decklight. It understands the messages with which MASQPro's engine announces Fusion, Synchro and
@@ -25,6 +26,53 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 - `custom_texts.npz`: the texts of the custom cards that are newer than that policy (Zerg). `embed_texts.py` makes it; run it again after a
   text of these cards changes. The policy was not trained with these cards: it only compares their texts with those that it knows.
 
+## Models beside the image
+
+A new model, or a new bot, needs no new image. The models are in the private repository of models, on branches
+`decklight-<deck>`, in `<deck>/server/`. The machine that plays fetches the approved ones. Nothing connects to it.
+
+**Approval** is `approved.json` on `main` of that repository. Each server reads its own part, so the test server can go first:
+
+```json
+{
+  "test": {"wiccanthrope": {"folder": "wiccanthrope-bo3", "commit": "abb5a21ca1b454d9de85523998e4efb3a0079eef"}},
+  "live": {}
+}
+```
+
+The key is the id of the bot. A model goes to a server when a change of this file is merged, for example a pull request merged on a
+phone. Whoever can write to `main` can install on the servers: protect the branch (on a private repository, GitHub needs a paid plan
+for that).
+
+Once, on the VPS: `masqpro model key` prints a key. Add it to the repository of models under Settings > Deploy keys, without write
+access. Then:
+
+```sh
+masqpro model test sync       # Once
+masqpro model test auto on    # Every 5 minutes. "off" ends it
+```
+
+Each approval is applied once: after `back`, the model stays until another commit is approved. An entry that goes away changes
+nothing. A model that fails a check does not replace the one before, and is tried again the next time.
+
+The folder of a model has `policy.onnx`, `card_proj.onnx`, `unknown.npy`, `cards.npz` and `SHA256SUMS`; optionally `value.onnx`,
+`card_proj_value.onnx`, `unknown_value.npy` (all three or none) and `deck.ydk`. A bot that the image does not have needs the
+`deck.ydk`; its name comes from its id. `side-plans.json` is not used.
+
+By hand, also from a folder of the machine:
+
+```sh
+masqpro model test install <folder> wiccanthrope
+masqpro model test back wiccanthrope               # The model before
+masqpro model test list
+```
+
+It checks the sums, compresses the policy, adds the texts of `cards.npz` to those of the image (the model's win) and loads each
+net. The bots see the change at once, and duels that go on are not touched. The version before is kept. After a new image, the
+models are built again before the bots start.
+
+The custom cards of the search (`CUSTOM_CARDS`) are in the image: new or changed scripts still need one.
+
 ## Settings
 
 | Name | What it is |
@@ -32,6 +80,7 @@ The player who hosts a room on the server can bring a bot to it ("Add bot" in MA
 | `GAME_SERVER` | Address of the rooms. Default: `server:7911` |
 | `CARDS` | The folder `sync` of that server, only read. Default: `/cards`. The bot must have the same cards and scripts |
 | `MAX_BOTS` | Most bots at once. Default: 1 |
+| `MODELS` | Folder of the installed models. Default: `/models` |
 | `BOT_OPTIONS` | Options of the program. Default: `--search-budget 120 --think 0.2,0.6`: at most 120 seconds of search in each turn, and always less than the clock of the room minus 60, and a little pause before each choice. Without the search: `--conf-skip 0 --think 0.2,0.6` |
 | `RECORDS` | Folder for what the bots did, beside the replays of the server (see [docs/bots.md](../docs/bots.md)). Without it, nothing is kept |
 | `PORT` | Default: 8090. **It must not be reachable from the internet** |

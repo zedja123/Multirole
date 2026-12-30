@@ -53,6 +53,8 @@ sudo -iu masqpro server/masqpro status
 | `masqpro back live` | Returns to the version before |
 | `masqpro secrets live` | Asks for the Discord bot token and client secret, checks the token and saves both |
 | `masqpro bots live 1` | Lets players bring up to 1 bot at once to their rooms. `off` ends it |
+| `masqpro model test install <folder> wiccanthrope` | Gives a bot the model in that folder. See [Models](../../bots/README.md#models-beside-the-image) |
+| `masqpro model test auto on` | Installs the approved models by itself, every 5 minutes. `sync` does it once, `off` ends it |
 | `masqpro videos live on` | Lets the Discord bot make videos of replays (`/replay`). `off` ends it |
 | `masqpro highlights live <channel id>` | Posts ranked replays, and some as videos, in that Discord channel. `off` ends it |
 | `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days. Last, [`masqpro-hd`](masqpro-hd) (copy it beside `masqpro`) gets the HD images of new cards |
