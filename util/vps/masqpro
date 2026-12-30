@@ -14,6 +14,13 @@
 #   masqpro back <server> [now]       Returns to the version before the last update
 #   masqpro bots <server> <number>    Lets players bring that many bots at once to their rooms. "off" ends it
 #   masqpro logs <server> bots [lines]
+#   masqpro model <server> install <folder> <bot>
+#                                     Gives the bot the model in a folder of this machine, without a new image
+#   masqpro model <server> back <bot>  Returns to its model before. Again: forward
+#   masqpro model <server> list
+#   masqpro model <server> sync       Installs what approved.json of the repository of models has for this server
+#   masqpro model <server> auto on    Does "sync" every 5 minutes. "off" ends it
+#   masqpro model key                 Shows the key with which this VPS reads that repository
 #   masqpro videos <server> on        Lets the Discord bot make videos of replays (/replay). "off" ends it
 #   masqpro highlights <server> <id>  Posts ranked replays, and up to 3 videos a day, in the Discord channel with this id. "off" ends it
 #   masqpro logs <server> videos [lines]
@@ -34,6 +41,8 @@ readonly KEEP_BACKUPS=${MASQPRO_KEEP_BACKUPS:-14}
 # Longest wait for the duels to end, in seconds.
 readonly DRAIN=${MASQPRO_DRAIN:-5400}
 readonly CADDY=${MASQPRO_CADDY:-caddy:2}
+readonly MODELS_REPO=${MASQPRO_MODELS_REPO:-git@github.com:zedja123/masqpro-models.git}
+readonly MODELS_KEY=$HOME/.ssh/masqpro-models
 readonly DISCORD_APP_ID=1523725249252687953
 readonly DISCORD_API=${MASQPRO_DISCORD_API:-https://discord.com/api/v10}
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
@@ -181,14 +190,133 @@ start_bots() {
 		return 0
 	fi
 	if exists "$BOTS"; then docker rm -f "$BOTS" >/dev/null; fi
+	mkdir -p "$DIR/models"
+	# Installed models are built again when the image changes.
+	if [[ -n $(ls "$DIR/models") ]]; then
+		run_installer "$image" refresh /models || echo "Not every installed model works with this version." >&2
+	fi
 	docker run -d --name "$BOTS" --init --restart unless-stopped --user 0:0 \
 		--memory 1536m --memory-swap 1536m --cpus 1 --cpu-shares 256 --pids-limit 200 --read-only --tmpfs /tmp:size=64m \
 		--cap-drop ALL --security-opt no-new-privileges \
 		--network "$NAME" --network-alias bots \
 		-v "$DIR/sync:/cards:ro" -e "MAX_BOTS=$(<"$DIR/bots")" \
+		-v "$DIR/models:/models:ro" \
 		-v "$DIR/replays/bots:/records" -e RECORDS=/records -e "MASQPRO_IMAGE=${image##*:}" \
 		"$image" >/dev/null
 	echo "The bots of the $1 server are running, $(<"$DIR/bots") at once."
+}
+
+# install_model.py of the bots' image, with the models of the server. $1: the image. EXTRA: more options of docker.
+run_installer() {
+	local image=$1
+	shift
+	# One at a time: a sync, an install and the start of the bots write the same folder.
+	flock "$DIR/models.lock" docker run --rm --init --network none --user 0:0 --memory 1536m --memory-swap 1536m --cpus 1 --cpu-shares 128 \
+		--pids-limit 200 --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges \
+		-v "$DIR/models:/models" ${EXTRA[@]+"${EXTRA[@]}"} "$image" python -u install_model.py "$@"
+}
+
+# Trained models beside the image. The bots see a change at once.
+model() {
+	local action=${2:-} image
+	if [[ $action == auto ]]; then
+		model_auto "$1" "${3:-}"
+		return
+	fi
+	[[ -f $DIR/image ]] || die "The $1 server has no version yet."
+	image=$(bots_image "$(<"$DIR/image")")
+	get_image "$image" || die "The bots of this version could not be downloaded."
+	docker run --rm --network none "$image" test -f install_model.py ||
+		die "This version can't install models. See: masqpro update $1 <image>"
+	mkdir -p "$DIR/models"
+	case $action in
+		list) run_installer "$image" list /models ;;
+		back)
+			[[ -n ${3:-} ]] || die "Say which bot: masqpro model $1 back <bot>"
+			run_installer "$image" back /models "$3"
+			;;
+		install)
+			[[ -d ${3:-} && -n ${4:-} ]] || die "Say which folder and bot: masqpro model $1 install <folder> <bot>"
+			local EXTRA=(-v "$(realpath "$3"):/source:ro")
+			run_installer "$image" install /models "$4" /source
+			;;
+		sync) model_sync "$1" "$image" ;;
+		*) die "Say install, back, list, sync or auto. See: masqpro" ;;
+	esac
+}
+
+# Git over SSH with a key, to GitHub only. $1: the key, $2: a folder for the file of known hosts.
+git_over_ssh() {
+	# GitHub's key, from its documentation.
+	echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$2/hosts"
+	export GIT_TERMINAL_PROMPT=0
+	export GIT_SSH_COMMAND="ssh -i $1 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o UserKnownHostsFile=$2/hosts -o StrictHostKeyChecking=yes"
+}
+
+# What was approved is in approved.json on the main branch of the repository of models, with the exact commit of each
+# model. Each approval is applied once, so that "back" stays until something else is approved.
+model_sync() {
+	local image=$2 dir list bot folder commit failed=0
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064
+	trap "rm -rf '${dir:?}'" EXIT
+	git_over_ssh "$MODELS_KEY" "$dir"
+	git init -q "$dir/copy"
+	git -C "$dir/copy" fetch -q --depth 1 "$MODELS_REPO" main || die "The repository of models can't be read. See: masqpro model key"
+	git -C "$dir/copy" show FETCH_HEAD:approved.json >"$dir/approved.json" 2>/dev/null || { echo "Nothing is approved yet."; return 0; }
+	local EXTRA=(-v "$dir/approved.json:/approved.json:ro")
+	list=$(run_installer "$image" approved /approved.json "$1") || die "approved.json was not applied."
+	mkdir -p "$DIR/approved"
+	while read -r bot folder commit; do
+		[[ -n $bot && $(cat "$DIR/approved/$bot" 2>/dev/null) != "$commit" ]] || continue
+		git -C "$dir/copy" fetch -q --depth 1 "$MODELS_REPO" "$commit" ||
+			{ echo "$bot: the commit $commit can't be read." >&2; failed=1; continue; }
+		# A folder of its own for each, which goes away with the rest.
+		mkdir "$dir/$bot"
+		git -C "$dir/copy" archive FETCH_HEAD "$folder/server" 2>/dev/null | tar -x -C "$dir/$bot" ||
+			{ echo "$bot: the commit has no folder $folder/server." >&2; failed=1; continue; }
+		[[ ! -L $dir/$bot/$folder && ! -L $dir/$bot/$folder/server ]] ||
+			{ echo "$bot: $folder/server is a link." >&2; failed=1; continue; }
+		EXTRA=(-v "$dir/$bot/$folder/server:/source:ro")
+		if run_installer "$image" install /models "$bot" /source </dev/null; then
+			echo "$commit" >"$DIR/approved/$bot"
+		else
+			echo "$bot: not installed, the model before stays." >&2
+			failed=1
+		fi
+	done <<<"$list"
+	return "$failed"
+}
+
+# Runs "model <server> sync" every 5 minutes, with a timer of the user.
+model_auto() {
+	local units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user name=masqpro-models-$1
+	case $2 in
+		on)
+			mkdir -p "$units"
+			printf '[Service]\nType=oneshot\nExecStart="%s" model %s sync\n' "$(realpath "$0")" "$1" >"$units/$name.service"
+			printf '[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=5min\n[Install]\nWantedBy=timers.target\n' >"$units/$name.timer"
+			systemctl --user daemon-reload
+			systemctl --user enable --now "$name.timer"
+			echo "The $1 server looks for approved models every 5 minutes. Its log: journalctl --user -u $name"
+			;;
+		off)
+			systemctl --user disable --now "$name.timer" 2>/dev/null || true
+			rm -f "${units:?}/${name:?}.service" "${units:?}/${name:?}.timer"
+			systemctl --user daemon-reload
+			echo "The $1 server installs models only by hand."
+			;;
+		*) die "Say on or off: masqpro model $1 auto on" ;;
+	esac
+}
+
+# The public half of the key for the repository of models: it goes in its "Deploy keys", without write access.
+model_key() {
+	if [[ ! -f $MODELS_KEY ]]; then
+		mkdir -p -m 700 "$(dirname "$MODELS_KEY")"
+		ssh-keygen -q -t ed25519 -N "" -C masqpro-models -f "$MODELS_KEY"
+	fi
+	cat "$MODELS_KEY.pub"
 }
 
 # Videos of replays for the Discord bot, one at a time. They give way to everything else when the processor is busy.
@@ -600,10 +728,7 @@ offsite() {
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064
 	trap "rm -rf '$dir'" EXIT
-	# GitHub's key, from its documentation.
-	echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$dir/hosts"
-	export GIT_TERMINAL_PROMPT=0
-	export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/masqpro-backups -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o UserKnownHostsFile=$dir/hosts -o StrictHostKeyChecking=yes"
+	git_over_ssh "$HOME/.ssh/masqpro-backups" "$dir"
 	git clone -q --depth 1 "$remote" "$dir/copy" 2>&1 || die "The repository can't be read. Nothing was sent."
 	for file in $(find "$ROOT/backups" -name '*.tar.gz' -printf '%f\n' | sort -r | awk '!seen[substr($0, 1, 10)]++'); do
 		day=${file:0:10}
@@ -648,6 +773,14 @@ case $command in
 	status | backup) "$command" ;;
 	web) web "${@:2}" ;;
 	start | stop | update | back | cards | secrets | bots | videos | highlights) server "${2:-}"; "$command" "${@:2}" ;;
+	model)
+		if [[ ${2:-} == key ]]; then
+			model_key
+		else
+			server "${2:-}"
+			model "${@:2}"
+		fi
+		;;
 	restart) server "${2:-}"; stop "${@:2}"; start "$2" ;;
 	logs)
 		server "${2:-}"
