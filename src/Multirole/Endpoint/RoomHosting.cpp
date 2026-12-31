@@ -1,7 +1,12 @@
 #include "RoomHosting.hpp"
 
+#include <chrono>
+
+#include <boost/asio/bind_executor.hpp>
+#include <boost/asio/dispatch.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/read.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 
@@ -46,6 +51,10 @@ inline std::string Utf16BufferToStr(const Buffer& buffer)
 	return UTF16ToUTF8(BufferToUTF16(buffer, sizeof(Buffer)));
 }
 
+// Time to enter a room, or to leave after an error. A connection that stays
+// without doing either would keep the server from ending.
+constexpr auto TIMEOUT = std::chrono::seconds(30);
+
 class RoomHosting::Connection final : public std::enable_shared_from_this<Connection>
 {
 public:
@@ -53,18 +62,23 @@ public:
 		boost::asio::ip::tcp::socket socket) noexcept
 		:
 		roomHosting(roomHosting),
-		socket(std::move(socket))
+		socket(std::move(socket)),
+		strand(boost::asio::make_strand(roomHosting.ioCtx)),
+		timer(strand)
 	{}
 
-	void DoReadHeader() noexcept
+	void Start() noexcept
 	{
-		auto self(shared_from_this());
-		auto buffer = boost::asio::buffer(incoming.Data(), YGOPro::CTOSMsg::HEADER_LENGTH);
-		boost::asio::async_read(socket, buffer,
-		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
+		boost::asio::dispatch(strand, [this, self = shared_from_this()]()
 		{
-			if(!ec && incoming.IsHeaderValid())
-				DoReadBody();
+			timer.expires_after(TIMEOUT);
+			timer.async_wait([weak = weak_from_this()](boost::system::error_code ec)
+			{
+				boost::system::error_code ignore;
+				if(auto self = weak.lock(); self && !ec)
+					self->socket.close(ignore);
+			});
+			DoReadHeader();
 		});
 	}
 private:
@@ -77,17 +91,31 @@ private:
 
 	const RoomHosting& roomHosting;
 	boost::asio::ip::tcp::socket socket;
+	boost::asio::strand<boost::asio::io_context::executor_type> strand;
+	boost::asio::steady_timer timer;
 	std::string ip;
 	std::string name;
 	std::optional<Pass> account;
 	YGOPro::CTOSMsg incoming;
 	std::queue<YGOPro::STOCMsg> outgoing;
 
+	void DoReadHeader() noexcept
+	{
+		auto self(shared_from_this());
+		auto buffer = boost::asio::buffer(incoming.Data(), YGOPro::CTOSMsg::HEADER_LENGTH);
+		boost::asio::async_read(socket, buffer, boost::asio::bind_executor(strand,
+		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
+		{
+			if(!ec && incoming.IsHeaderValid())
+				DoReadBody();
+		}));
+	}
+
 	void DoReadBody() noexcept
 	{
 		auto self(shared_from_this());
 		auto buffer = boost::asio::buffer(incoming.Body(), incoming.GetLength());
-		boost::asio::async_read(socket, buffer,
+		boost::asio::async_read(socket, buffer, boost::asio::bind_executor(strand,
 		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
 		{
 			if(ec)
@@ -101,7 +129,7 @@ private:
 				DoReadEnd();
 				DoWrite();
 			}
-		});
+		}));
 	}
 
 	void DoWrite() noexcept
@@ -109,7 +137,7 @@ private:
 		assert(!outgoing.empty());
 		auto self(shared_from_this());
 		const auto& front = outgoing.front();
-		boost::asio::async_write(socket, boost::asio::buffer(front.Data(), front.Length()),
+		boost::asio::async_write(socket, boost::asio::buffer(front.Data(), front.Length()), boost::asio::bind_executor(strand,
 		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
 		{
 			if(ec)
@@ -119,19 +147,19 @@ private:
 				DoWrite();
 			else
 				socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
-		});
+		}));
 	}
 
 	void DoReadEnd() noexcept
 	{
 		auto self(shared_from_this());
 		auto buffer = boost::asio::buffer(incoming.Data(), YGOPro::CTOSMsg::MSG_MAX_LENGTH);
-		socket.async_read_some(buffer,
+		socket.async_read_some(buffer, boost::asio::bind_executor(strand,
 		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
 		{
 			if(!ec)
 				DoReadEnd();
-		});
+		}));
 	}
 
 	Status HandleMsg() noexcept
@@ -399,7 +427,7 @@ void RoomHosting::DoAccept()
 		if(!ec)
 		{
 			Workaround::SetCloseOnExec(socket.native_handle());
-			std::make_shared<Connection>(*this, std::move(socket))->DoReadHeader();
+			std::make_shared<Connection>(*this, std::move(socket))->Start();
 		}
 		DoAccept();
 	});

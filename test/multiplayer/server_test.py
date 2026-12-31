@@ -889,6 +889,8 @@ def main():
 	if a.running and not listening(a.port):
 		sys.exit(f"no server on port {a.port}")
 	p = None if a.running else start_server(a)
+	# Connections that say nothing must not keep the server from ending.
+	idle = [socket.create_connection(("127.0.0.1", port)) for port in (a.port, a.port + 1)] if p else []
 	bad = 0
 	try:
 		if a.no_seats:
@@ -915,11 +917,13 @@ def main():
 			p.terminate()
 		try:
 			if p:
-				p.wait(10)
+				p.wait(40)  # An idle connection has 30 seconds.
 		except subprocess.TimeoutExpired:
 			print("FAIL the server does not stop")
 			p.kill()
 			bad += 1
+		for sock in idle:
+			sock.close()
 	return 1 if bad else 0
 
 

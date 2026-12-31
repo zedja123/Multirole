@@ -1,6 +1,11 @@
 #include "LobbyListing.hpp"
 
+#include <chrono>
+
+#include <boost/asio/bind_executor.hpp>
+#include <boost/asio/dispatch.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/json.hpp>
@@ -12,23 +17,52 @@
 namespace Ignis::Multirole::Endpoint
 {
 
+// Time to ask for the list and take it. A connection that stays would keep the
+// server from ending.
+constexpr auto TIMEOUT = std::chrono::seconds(30);
+
 class LobbyListing::Connection final : public std::enable_shared_from_this<Connection>
 {
 public:
 	Connection(
+		boost::asio::io_context& ioCtx,
 		boost::asio::ip::tcp::socket socket,
 		std::shared_ptr<const std::string> data) noexcept
 		:
 		socket(std::move(socket)),
+		strand(boost::asio::make_strand(ioCtx)),
+		timer(strand),
 		outgoing(std::move(data)),
 		incoming(),
 		writeCalled(false)
 	{}
 
+	void Start() noexcept
+	{
+		boost::asio::dispatch(strand, [this, self = shared_from_this()]()
+		{
+			timer.expires_after(TIMEOUT);
+			timer.async_wait([weak = weak_from_this()](boost::system::error_code ec)
+			{
+				boost::system::error_code ignore;
+				if(auto self = weak.lock(); self && !ec)
+					self->socket.close(ignore);
+			});
+			DoRead();
+		});
+	}
+private:
+	boost::asio::ip::tcp::socket socket;
+	boost::asio::strand<boost::asio::io_context::executor_type> strand;
+	boost::asio::steady_timer timer;
+	std::shared_ptr<const std::string> outgoing;
+	std::array<char, 256U> incoming;
+	bool writeCalled;
+
 	void DoRead() noexcept
 	{
 		auto self(shared_from_this());
-		socket.async_read_some(boost::asio::buffer(incoming),
+		socket.async_read_some(boost::asio::buffer(incoming), boost::asio::bind_executor(strand,
 		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
 		{
 			if(ec)
@@ -39,23 +73,18 @@ public:
 				DoWrite();
 			}
 			DoRead();
-		});
+		}));
 	}
-private:
-	boost::asio::ip::tcp::socket socket;
-	std::shared_ptr<const std::string> outgoing;
-	std::array<char, 256U> incoming;
-	bool writeCalled;
 
 	void DoWrite() noexcept
 	{
 		auto self(shared_from_this());
-		boost::asio::async_write(socket, boost::asio::buffer(*outgoing),
+		boost::asio::async_write(socket, boost::asio::buffer(*outgoing), boost::asio::bind_executor(strand,
 		[this, self](boost::system::error_code ec, std::size_t /*unused*/)
 		{
 			if(!ec)
 				socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
-		});
+		}));
 	}
 };
 
@@ -171,7 +200,7 @@ void LobbyListing::DoAccept()
 		{
 			Workaround::SetCloseOnExec(socket.native_handle());
 			std::scoped_lock lock(mSerialized);
-			std::make_shared<Connection>(std::move(socket), serialized)->DoRead();
+			std::make_shared<Connection>(ioCtx, std::move(socket), serialized)->Start();
 		}
 		DoAccept();
 	});
