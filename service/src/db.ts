@@ -99,6 +99,10 @@ export const migrations = [
     primary key (account, name)
   ) strict, without rowid;
   `,
+  // The replays of the other duels that were posted in Discord, by their number.
+  `
+  create table posted_casual (number integer primary key) strict;
+  `,
 ];
 
 export function openDb(path: string): Db {

@@ -88,6 +88,8 @@ test("the file of a ranked duel is posted", async () => {
 	const source = {
 		replays: () => [{ match: "m", duel: 2, duels: 3, number: 7, replay: new TextEncoder().encode("yrpX 7"), ranking: "TCG", players: ["Ana", "Bruno"], winner: "Bruno" }],
 		posted: (match: string, duel: number) => void posted.push(`${match} ${duel}`),
+		casual: () => [{ number: 9, bot: true, replay: new TextEncoder().encode("yrpX 9") }],
+		postedCasual: (number: number) => void posted.push(`${number}`),
 	} as unknown as Highlights;
 	const client = new Client({ intents: [], rest: { api: discord.api } });
 	client.rest.setToken("fake");
@@ -96,7 +98,8 @@ test("the file of a ranked duel is posted", async () => {
 	assert.match(body, /\*\*Ana\*\* vs \*\*Bruno\*\*, TCG ranked, duel 2 of 3\. Bruno won\./);
 	assert.match(body, /filename="duel-7\.yrpX"/);
 	assert.match(body, /yrpX 7/);
-	assert.deepEqual(posted, ["m 2"]);
+	assert.match((await discord.waitFor("POST", `/channels/${CHANNEL_ID}/messages`, 2)).body, /Duel against a bot, replay 9\./);
+	assert.deepEqual(posted, ["m 2", "9"]);
 	await client.destroy();
 });
 

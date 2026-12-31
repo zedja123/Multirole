@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Db } from "./db.ts";
 import type { MatchResult } from "./multirole.ts";
@@ -6,6 +6,8 @@ import type { MatchResult } from "./multirole.ts";
 /** At most one in this time, so three in a day. */
 const INTERVAL = 8 * 3600_000;
 const DAY = 24 * 3600_000;
+/** So that a file is not read while the game server writes it. */
+const WRITING = 10_000;
 /** A duel that was given up at once has nothing to watch. */
 const MIN_TURNS = 4;
 
@@ -113,6 +115,46 @@ export class Highlights {
         return [{ match: m.id, duel: i + 1, duels: duels.length, number: d.replay, replay, ranking: m.format, players, winner }];
       });
     });
+  }
+
+  /**
+   * The replays of the last day that are of no ranked match, casual and against bots. None while a ranked match is played:
+   * the service learns which replays are its own only when it ends.
+   */
+  casual(): { number: number; bot: boolean; replay: Uint8Array<ArrayBuffer> }[] {
+    const now = this.#now();
+    if (this.#db.prepare("select 1 from matches where kind = 'ranked' and ended is null").get()) return [];
+    const ranked = new Set(
+      (
+        this.#db.prepare("select details from matches where kind = 'ranked' and details is not null and ended > ?").all(now - 2 * DAY) as {
+          details: string;
+        }[]
+      ).flatMap((m) => ((JSON.parse(m.details) as Partial<MatchResult>).duels ?? []).map((d) => d.replay)),
+    );
+    const posted = this.#db.prepare("select 1 from posted_casual where number = ?");
+    let names: string[];
+    try {
+      names = readdirSync(this.#replays);
+    } catch (e) {
+      console.error("The replays could not be listed:", (e as Error).message);
+      return [];
+    }
+    return names
+      .flatMap((name) => /^([0-9]+)\.yrpX$/.exec(name)?.[1] ?? [])
+      .map(Number)
+      .sort((a, b) => a - b)
+      .flatMap((number) => {
+        if (ranked.has(number) || posted.get(number)) return [];
+        // Taking the names out of an old replay keeps its time, so it is not new again.
+        const time = statSync(join(this.#replays, `${number}.yrpX`), { throwIfNoEntry: false })?.mtimeMs;
+        if (time === undefined || time <= now - DAY || time > now - WRITING) return [];
+        const replay = this.#read(number);
+        return replay ? [{ number, bot: existsSync(join(this.#replays, "bots", `${number}.yrpX`)), replay }] : [];
+      });
+  }
+
+  postedCasual(number: number): void {
+    this.#db.prepare("insert or ignore into posted_casual values (?)").run(number);
   }
 
   posted(match: string, duel: number): void {
