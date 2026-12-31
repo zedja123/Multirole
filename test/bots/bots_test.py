@@ -8,6 +8,7 @@ against it. The player is the same program as the bot, behind a proxy that signs
 Needs node, and `npm ci` in service/.
 """
 import argparse
+import collections
 import json
 import os
 import re
@@ -205,6 +206,31 @@ def custom(a, work, hosts, add, ana, bia, done):
 	print(f"ok     {len(counts)} duels between custom cards; choices, searched, failed searches:", *counts)
 
 
+def siding(a, work, hosts, add, ana, bia, done):
+	"""Matches against the Wiccanthrope bot with an installed model that has side plans, and against a bot without them."""
+	plans = json.loads((a.models / "wiccanthrope/current/source/side-plans.json").read_text())["contexts"]
+	known = a.models / "wiccanthrope/current/source/decks"
+	h1 = Host("ana", known / "atlantis-mermail.ydk", a.decklight, work, best_of=3, allowed=7)
+	h2 = Host("bia", known / "atlantis-mermail.ydk", a.decklight, work, best_of=3, allowed=7)
+	hosts += [h1, h2]
+	assert add(ana, h1, "wiccanthrope") == add(bia, h2, "magistus") == done
+	st.until(lambda: h1.process.poll() is not None and h2.process.poll() is not None, a.seconds)
+	text = (work / "bots.log").read_text()
+	said = re.findall(r"sides against (.+): (\d+) cards", text)
+	assert said and len(said) == h1.games() - 1, text  # Between the duels, and the other bot not at all.
+	duels = sorted((json.loads(f.read_text()) for f in (work / "replays/bots").glob("[0-9]*.json") if not f.name.endswith(".bot.json")), key=lambda d: d["replay"])
+	sides = lambda h: [sorted(next(p for p in d["players"] if p["bot"])["side"]) for d in duels if d["room"] == h.room]
+	first, *later = sides(h1)
+	assert len(later) == len(said) and len({str(x) for x in sides(h2)}) == 1, (sides(h1), sides(h2))
+	for side, (opponent, count) in zip(later, said):
+		possible = [first]
+		for p in plans:
+			if (p["deck"], p["opp"]) == ("wiccanthrope", opponent) and len(p["best"]) == int(count):
+				possible.append(sorted((collections.Counter(first) - collections.Counter(x[0] for x in p["best"]) + collections.Counter(x[1] for x in p["best"])).elements()))
+		assert side in possible[bool(int(count)):], (side, possible)
+	print("ok     the bot with side plans sides:", *(f"{n} cards against {o};" for o, n in said), "the other one never")
+
+
 def boss(a, work, hosts, add, ana, done):
 	"""One player against the boss, with the ranking's list of official cards."""
 	limits = read_list((work / "sync/custom/lflists/Ranked.lflist.conf").read_text(encoding="utf-8"))
@@ -230,7 +256,8 @@ def main():
 	p.add_argument("decklight", type=Path)
 	p.add_argument("cards", type=Path)
 	p.add_argument("--seconds", type=int, default=200, help="longest time for the duels")
-	p.add_argument("--only", choices=["bots", "boss", "custom"])
+	p.add_argument("--only", choices=["bots", "boss", "custom", "siding"])
+	p.add_argument("--models", type=Path, default=Path("/nowhere"), help="models installed with install_model.py; siding needs one of wiccanthrope with side plans")
 	p.add_argument("--decks", type=Path, nargs="+", default=[DECKS / "wiccanthrope.ydk"] * 2, help="custom decks for the player")
 	a = p.parse_args()
 	work = Path(tempfile.mkdtemp(prefix="bots_test."))
@@ -238,7 +265,7 @@ def main():
 	processes, hosts = [start_server(a.build, work, a.cards.resolve())], []
 	bots_log = work / "bots.log"
 	try:
-		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS=f"--search-budget {15 if a.only == 'custom' else 5}", RECORDS=str(work / "replays/bots"))  # Little search, and no pauses to think.
+		env = dict(os.environ, PORT=str(BOTS), DECKLIGHT=str(a.decklight), CARDS=str(work / "sync"), GAME_SERVER=f"127.0.0.1:{mt.ROOMS}", MAX_BOTS="2", BOT_OPTIONS=f"--search-budget {15 if a.only == 'custom' else 5}", RECORDS=str(work / "replays/bots"), MODELS=str(a.models))  # Little search, and no pauses to think.
 		processes.append(subprocess.Popen([sys.executable, ROOT / "bots/play.py"], env=env, stdout=open(bots_log, "w"), stderr=subprocess.STDOUT))
 		env = dict(os.environ, PORT=str(st.PORT), SERVICE_ENV="/nowhere", DATABASE=str(work / "service.db"), PUBLIC_URL="http://127.0.0.1",
 		           DISCORD_APP_ID="1", DISCORD_CLIENT_SECRET="x", DISCORD_URL=f"http://127.0.0.1:{st.DISCORD}", GAME_PORT=str(mt.ROOMS), CARDS_REPO="",
@@ -253,6 +280,8 @@ def main():
 			bots(a, work, hosts, add, ana, bia, caio, done)
 		if a.only in (None, "custom"):
 			custom(a, work, hosts, add, ana, bia, done)
+		if a.only == "siding":
+			siding(a, work, hosts, add, ana, bia, done)
 		if a.only in (None, "boss"):
 			boss(a, work, hosts, add, ana, done)
 		text = bots_log.read_text()
