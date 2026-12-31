@@ -59,6 +59,7 @@ JSON. `Authorization: Bearer <token>` after signing in. Errors are `{"error": "<
 | `POST /v1/bots` `{room, bot}` | Sends that bot to the room, where it is some seconds later. Errors of both: `not_host`, `no_bots_here` (not one against one), `room_full`, `no_such_bot`, `deck_refused`, `bots_full`, `bots_off`, `server_down`, `too_many_requests` |
 | `GET /v1/photos/<key>` | The photo of a player (PNG), without signing in. `profile.photo` is the key, or empty |
 | `GET /v1/history`, `GET /v1/ladder?ranking=<id>` | Matches of the player; best players of a ranking |
+| `GET /v1/decks`, `POST /v1/decks` | The synced decks of the player, `{decks: [{name, content}]}`. A POST adds or replaces those it names, never deletes. At most 1000 decks and 3 MiB, 8 KiB each, 512 KiB in one request |
 
 Three ways for the code to get from the browser to the client, chosen in `POST /v1/signin`:
 

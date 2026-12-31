@@ -57,6 +57,8 @@ export interface DiscordUser {
 
 /** The room has space for 19 UTF-16 units. */
 const MAX_NAME = 19;
+export const MAX_DECKS = 1000;
+export const MAX_DECKS_BYTES = 3 * 1024 * 1024;
 
 /** Usernames of Discord are unique, with 2 to 32 of these characters. What is left of others can be empty. */
 const cleanName = (username: string) => username.toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, MAX_NAME) || "player";
@@ -196,6 +198,31 @@ export class Accounts {
     this.#db.prepare("update accounts set checked = ? where id = ?").run(this.#now(), id);
   }
 
+  // ---------------------------------------------------------------- decks
+  decks(id: number): { name: string; content: string }[] {
+    return this.#db.prepare("select name, content from decks where account = ? order by name").all(id) as { name: string; content: string }[];
+  }
+
+  /** Adds or replaces. false if the account would keep too many, and then nothing changes. */
+  saveDecks(id: number, decks: { name: string; content: string }[]): boolean {
+    const full = new Error();
+    try {
+      return transaction(this.#db, () => {
+        const save = this.#db.prepare("insert or replace into decks values (?, ?, ?, ?)");
+        for (const { name, content } of decks) save.run(id, name, content, this.#now());
+        const { n, size } = this.#db.prepare("select count(*) as n, sum(octet_length(content)) as size from decks where account = ?").get(id) as {
+          n: number;
+          size: number | null;
+        };
+        if (n > MAX_DECKS || (size ?? 0) > MAX_DECKS_BYTES) throw full;
+        return true;
+      });
+    } catch (e) {
+      if (e === full) return false;
+      throw e;
+    }
+  }
+
   // ---------------------------------------------------------------- photos
   /** The photo has a key of its own: its address tells nobody the Discord ID. A new photo has a new key. */
   photo(id: number): { key: string; source: string } | null {
@@ -221,6 +248,7 @@ export class Accounts {
     transaction(this.#db, () => {
       this.signOutEverywhere(id);
       this.#db.prepare("delete from photos where account = ?").run(id);
+      this.#db.prepare("delete from decks where account = ?").run(id);
       this.#db.prepare("update accounts set discord_id = null, name = 'Deleted player', name_key = null where id = ?").run(id);
     });
   }

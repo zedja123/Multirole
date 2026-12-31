@@ -11,6 +11,8 @@ import { ladder, publicProfile } from "./profile.ts";
 import { siteFile } from "./site.ts";
 
 const MAX_BODY = 4096;
+const MAX_DECKS_BODY = 512 * 1024;
+const MAX_DECK = 8192;
 
 class HttpError extends Error {
   status: number;
@@ -72,6 +74,7 @@ export function createWeb({ config, accounts, matches, bots, discord, cards }: P
   const signIns = new Limiter(20);
   // Loading a bot is the most expensive thing that a player can ask for.
   const botCalls = new Limiter(10);
+  const deckCalls = new Limiter(30);
 
   const profile = (a: Account) => publicProfile(a, accounts, config.rankings);
   const rankingOf = (id: string | null) => {
@@ -215,6 +218,19 @@ export function createWeb({ config, accounts, matches, bots, discord, cards }: P
         await bots.add(account, roomId(body.room), text(body, "bot"));
         return {};
       }
+      case "GET /v1/decks": {
+        const account = me();
+        deckCalls.check(String(account.id));
+        return { decks: accounts.decks(account.id) };
+      }
+      case "POST /v1/decks": {
+        const account = me();
+        deckCalls.check(String(account.id));
+        const { decks } = await readJson(req, MAX_DECKS_BODY);
+        if (!Array.isArray(decks) || !decks.every(isDeck)) throw new HttpError(400, "bad_request");
+        if (!accounts.saveDecks(account.id, decks)) throw new HttpError(409, "too_many_decks");
+        return {};
+      }
       case "GET /v1/status":
         return state(me());
       case "GET /v1/history":
@@ -292,19 +308,28 @@ function address(req: IncomingMessage): string {
   return header.split(",").at(-1)!.trim() || req.socket.remoteAddress || "";
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+/** The name is a file name on the devices of the player. */
+function isDeck(deck: unknown): deck is { name: string; content: string } {
+  const { name, content } = (deck ?? {}) as { name?: unknown; content?: unknown };
+  return (
+    typeof name === "string" && name.length <= 100 && /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*$/.test(name) &&
+    typeof content === "string" && Buffer.byteLength(content) <= MAX_DECK
+  );
+}
+
+async function readBody(req: IncomingMessage, most = MAX_BODY): Promise<string> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of req as AsyncIterable<Buffer>) {
-    if ((size += part.length) > MAX_BODY) throw new HttpError(413, "too_big");
+    if ((size += part.length) > most) throw new HttpError(413, "too_big");
     parts.push(part);
   }
   return Buffer.concat(parts).toString("utf8");
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, most = MAX_BODY): Promise<Record<string, unknown>> {
   try {
-    const value: unknown = JSON.parse(await readBody(req));
+    const value: unknown = JSON.parse(await readBody(req, most));
     if (value && typeof value === "object") return value as Record<string, unknown>;
   } catch (e) {
     if (e instanceof HttpError) throw e;

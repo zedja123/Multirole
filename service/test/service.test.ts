@@ -479,3 +479,19 @@ test("who hosts a room brings a bot", async () => {
   assert.deepEqual(refused(await add(1)), [429, "too_many_requests"]);
   assert.equal(games.length, 2);
 });
+
+test("decks are kept for the account, and go with it", async () => {
+  const key = await signIn("33", "cai");
+  const save = (decks: unknown, k = key) => api("POST", "/v1/decks", k, { decks });
+  const list = async (k = key) => (await api("GET", "/v1/decks", k)).body.decks;
+  assert.equal((await save([{ name: "Zerg", content: "#main\n1\n" }, { name: "Ação", content: "#main\n2\n" }])).status, 200);
+  assert.equal((await save([{ name: "Zerg", content: "#main\n3\n" }])).status, 200);
+  assert.deepEqual(await list(), [{ name: "Ação", content: "#main\n2\n" }, { name: "Zerg", content: "#main\n3\n" }]);
+  for (const name of ["../x", "a/b", "a\\b", ".x", "", "x".repeat(101)]) assert.equal((await save([{ name, content: "" }])).status, 400, name);
+  assert.equal((await save([{ name: "big", content: "x".repeat(9000) }])).status, 400);
+  assert.equal((await save(Array.from({ length: 1000 }, (_, i) => ({ name: `d${i}`, content: "" })))).status, 409);
+  assert.equal((await list()).length, 2);
+  assert.equal((await api("GET", "/v1/decks")).status, 401);
+  assert.equal((await api("DELETE", "/v1/me", key)).status, 200);
+  assert.deepEqual(await list(await signIn("33", "cai")), []);
+});
