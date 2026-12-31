@@ -103,6 +103,23 @@ test("the file of a ranked duel is posted", async () => {
 	await client.destroy();
 });
 
+test("a casual duel is posted as a video when no ranked one is due", async () => {
+	const taken: number[] = [];
+	const source = {
+		next: () => null,
+		casualVideo: () => ({ number: 5, bot: false, replay: new TextEncoder().encode("yrpX 5") }),
+		takeCasual: (number: number) => void taken.push(number),
+	} as unknown as Highlights;
+	const client = new Client({ intents: [], rest: { api: discord.api } });
+	client.rest.setToken("fake");
+	await postHighlight(client, new Videos(url), { source, channel: CHANNEL_ID }, 10);
+	const { body } = await discord.waitFor("POST", `/channels/${CHANNEL_ID}/messages`);
+	assert.match(body, /Casual duel, replay 5\./);
+	assert.match(body, /the video/);
+	assert.deepEqual(taken, [5]);
+	await client.destroy();
+});
+
 const send = (name: string, user = ANA, size = 1000) => discord.attach(name, `${url}/files/${name}`, size, { user });
 const edits = (token: string, nth: number) => discord.waitFor("PATCH", new RegExp(`/${token}/messages/@original$`), nth);
 

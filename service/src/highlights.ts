@@ -53,10 +53,18 @@ export class Highlights {
     this.#now = now;
   }
 
+  /** Whether a video may be made now: nobody waits for or plays a ranked match, and the last video is old enough. */
+  #allowed(now: number): boolean {
+    if (!this.#quiet()) return false;
+    return (
+      !this.#db.prepare("select 1 from highlights where time > ?").get(now - INTERVAL) &&
+      !this.#db.prepare("select 1 from casual_videos where time > ?").get(now - INTERVAL)
+    );
+  }
+
   next(): Highlight | null {
     const now = this.#now();
-    if (!this.#quiet()) return null;
-    if (this.#db.prepare("select 1 from highlights where time > ?").get(now - INTERVAL)) return null;
+    if (!this.#allowed(now)) return null;
     // Without the matches of deleted accounts, whose names are still in their replays.
     const matches = this.#db
       .prepare(
@@ -121,7 +129,7 @@ export class Highlights {
    * The replays of the last day that are of no ranked match, casual and against bots. None while a ranked match is played:
    * the service learns which replays are its own only when it ends.
    */
-  casual(): { number: number; bot: boolean; replay: Uint8Array<ArrayBuffer> }[] {
+  casual(forVideo = false): { number: number; bot: boolean; replay: Uint8Array<ArrayBuffer> }[] {
     const now = this.#now();
     if (this.#db.prepare("select 1 from matches where kind = 'ranked' and ended is null").get()) return [];
     const ranked = new Set(
@@ -144,7 +152,7 @@ export class Highlights {
       .map(Number)
       .sort((a, b) => a - b)
       .flatMap((number) => {
-        if (ranked.has(number) || posted.get(number)) return [];
+        if (ranked.has(number) || (!forVideo && posted.get(number))) return [];
         // Taking the names out of an old replay keeps its time, so it is not new again.
         const time = statSync(join(this.#replays, `${number}.yrpX`), { throwIfNoEntry: false })?.mtimeMs;
         if (time === undefined || time <= now - DAY || time > now - WRITING) return [];
@@ -169,6 +177,17 @@ export class Highlights {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error("A replay to show could not be read:", (e as Error).message);
       return null;
     }
+  }
+
+  /** The newest replay of the last day of no ranked match, for a video when no ranked duel is due. */
+  casualVideo(): { number: number; bot: boolean; replay: Uint8Array<ArrayBuffer> } | null {
+    if (!this.#allowed(this.#now())) return null;
+    const done = this.#db.prepare("select 1 from casual_videos where number = ?");
+    return this.casual(true).reverse().find((r) => !done.get(r.number)) ?? null;
+  }
+
+  takeCasual(number: number): void {
+    this.#db.prepare("insert or ignore into casual_videos values (?, ?)").run(number, this.#now());
   }
 
   /** Not shown again, also if its video fails. */
