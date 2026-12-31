@@ -57,7 +57,12 @@ nothing. A model that fails a check does not replace the one before, and is trie
 
 The folder of a model has `policy.onnx`, `card_proj.onnx`, `unknown.npy`, `cards.npz` and `SHA256SUMS`; optionally `value.onnx`,
 `card_proj_value.onnx`, `unknown_value.npy` (all three or none) and `deck.ydk`. A bot that the image does not have needs the
-`deck.ydk`; its name comes from its id. `side-plans.json` is not used.
+`deck.ydk`; its name comes from its id.
+
+If the model brings side plans, the bot sides between the duels of a match; without them it always plays its registered deck. They are
+`side-plans.json`, unchanged as `final.json` of decklight's `scripts/train/side_deck.py`, and `decks/<name>.ydk` for each deck named in
+it, all in `SHA256SUMS`. One of these lists has to be the exact deck of the bot. The bot knows a deck by the cards that it saw in the
+match. It does not side against an unknown deck, or if the ban list of the room changed its own deck.
 
 By hand, also from a folder of the machine:
 

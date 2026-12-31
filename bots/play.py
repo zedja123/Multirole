@@ -25,6 +25,7 @@ from pathlib import Path
 
 import install_model
 import one_opponent
+from install_model import read_deck
 
 HERE = Path(__file__).parent
 DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
@@ -39,17 +40,6 @@ LOAD_SECONDS, GAME_SECONDS = 90, 3 * 3600
 MAX_BODY = 1 << 16
 # Where the server keeps the replays against bots. What the bot did in them goes there too. Nothing is kept without it.
 RECORDS = Path(os.environ["RECORDS"]) if os.environ.get("RECORDS") else None
-
-
-def read_deck(path):
-	deck, part = {"main": [], "extra": [], "side": []}, "main"
-	for line in path.read_text().splitlines():
-		line = line.strip()
-		if line in ("#main", "#extra", "!side"):
-			part = line[1:]
-		elif line.isdigit():
-			deck[part].append(int(line))
-	return deck
 
 
 def image_bots():
@@ -86,7 +76,8 @@ def load_bots():
 			if (version / "source/deck.ydk").exists():
 				b = b | read_deck(version / "source/deck.ydk")
 			assert b.get("main"), "it has no deck"
-			bots[bot] = b | {"model": f"{bot}@{version.name}", "net": version / "net", "emb": version / "cards.npz"}
+			bots[bot] = b | {"model": f"{bot}@{version.name}", "net": version / "net", "emb": version / "cards.npz",
+			                 "siding": version / "source" / install_model.SIDE_PLANS}
 		except (AssertionError, KeyError, ValueError, OSError) as e:
 			log(f"can't use the model of {bot}:", repr(e))
 	return bots
@@ -186,6 +177,8 @@ class Game:
 		        "--opp-deck-prior", DECKLIGHT / "prior", "--cdb-dir", CARDS / "databases", "--scripts-dir", CARDS / "scripts",
 		        "--extra-dir", CARDS / "custom", "--stale-cards-ok", "--record-dir", folder, "--no-stream-record",
 		        "--lobby-timeout", 900, "--timeout", 900, "--side-timeout", 400, *OPTIONS,
+		        # Only a model that brings side plans changes its deck between the duels of a match.
+		        *(("--side-plans", self.bot["siding"]) if self.bot.get("siding") and self.bot["siding"].exists() else ()),
 		        # The search repeats the duel in an engine without the rules of the bosses, and these refill the Deck.
 		        *(("--conf-skip", 0, "--deck-refills") if self.bot.get("boss") else ())]
 
@@ -263,6 +256,9 @@ class Game:
 				failures[line.strip().partition(": ")[2][:300]] += 1
 			elif "ALERT" in line or "panicked" in line:
 				log(self.id, line.strip()[:500])
+			elif line.startswith("product_join: siding "):
+				siding = json.loads(line.partition("siding ")[2])
+				log(self.id, f"sides against {siding['opponent'] or 'an unknown deck'}: {len(siding['swaps'])} cards")
 			elif line.startswith("product_join: game "):
 				counts = re.findall(r"\b(turns \d+|(?:decisions|searched|det_skip|clock_fallbacks)=\d+)", line)
 				log(self.id, "duel over:", *counts)

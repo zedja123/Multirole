@@ -24,6 +24,8 @@ HERE = Path(__file__).parent
 DECKLIGHT = Path(os.environ.get("DECKLIGHT", "/decklight"))
 POLICY = "policy.onnx", "card_proj.onnx", "unknown.npy"
 VALUE = "value.onnx", "card_proj_value.onnx", "unknown_value.npy"  # Its own, for the search. All or none.
+SIDE_PLANS = "side-plans.json"  # Optional, with the lists of its decks in decks/.
+DECK_NAME = re.compile(r"[A-Za-z0-9][\w.-]*", re.A)
 BOT_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
@@ -55,7 +57,7 @@ def verify(source):
 	value = [f for f in VALUE if (source / f).exists()]
 	if value and len(value) != len(VALUE):
 		sys.exit(f"The value net is incomplete: it has only {', '.join(value)}.")
-	files = [*POLICY, "cards.npz", *value] + ["deck.ydk"] * (source / "deck.ydk").exists()
+	files = [*POLICY, "cards.npz", *value] + ["deck.ydk"] * (source / "deck.ydk").exists() + side_plan_files(source)
 	for name in files:
 		path = source / name
 		if path.is_symlink() or not path.is_file():
@@ -89,7 +91,49 @@ def check_nets(net):
 			sys.exit(f"{name}.onnx wants inputs that this image does not give: {', '.join(sorted(got - set(graph['inputs'])))}")
 
 
-def build(version, stamp):
+def read_deck(path):
+	deck, part = {"main": [], "extra": [], "side": []}, "main"
+	for line in path.read_text().splitlines():
+		line = line.strip()
+		if line in ("#main", "#extra", "!side"):
+			part = line[1:]
+		elif line.isdigit():
+			deck[part].append(int(line))
+	return deck
+
+
+def side_plan_files(source):
+	"""The side plans of a model and the lists of all the decks in them, as decklight reads them."""
+	if not (source / SIDE_PLANS).exists():
+		return []
+	try:
+		plans = json.loads((source / SIDE_PLANS).read_text())
+		names = {c[k] for c in plans["contexts"] for k in ("deck", "opp")}
+		assert names and all(DECK_NAME.fullmatch(n) for n in names)
+	except (AssertionError, KeyError, TypeError, ValueError):
+		sys.exit(f"{SIDE_PLANS} is not in the format of decklight's scripts/train/side_deck.py.")
+	return [SIDE_PLANS, *(f"decks/{n}.ydk" for n in sorted(names))]
+
+
+def check_side_plans(source, deck):
+	"""decklight would not start with a wrong file, and would not side with a deck that has no plan."""
+	try:
+		plans = json.loads((source / SIDE_PLANS).read_text())
+		decks = {f.stem: read_deck(f) for f in (source / "decks").glob("*.ydk")}
+		for c in plans["contexts"]:
+			main, side = decks[c["deck"]]["main"][:], decks[c["deck"]]["side"][:]
+			assert type(c["first"]) is bool
+			for card_in, card_out in c["best"]:
+				main[main.index(card_out)], side[side.index(card_in)] = card_in, card_out
+		assert all(isinstance(n, str) for a, b in plans["second"] for n in (a, b))
+	except (AssertionError, KeyError, TypeError, ValueError) as e:
+		sys.exit(f"{SIDE_PLANS} is wrong: a plan does not fit its deck, or a part is missing ({e!r}).")
+	same = lambda d: {part: sorted(cards) for part, cards in d.items()}
+	if not any(same(decks[name]) == same(read_deck(deck)) for name in {c["deck"] for c in plans["contexts"]}):
+		sys.exit(f"{SIDE_PLANS} has no plan for the exact deck of the bot.")
+
+
+def build(version, stamp, bot):
 	"""Makes net/ and cards.npz from source/. Nothing of the version changes if that fails."""
 	source, work = version / "source", version / "work"
 	shutil.rmtree(work, ignore_errors=True)
@@ -107,6 +151,9 @@ def build(version, stamp):
 	manifest.write_text(json.dumps(content, indent=2) + "\n")
 	join_cards(DECKLIGHT / "cards.npz", source / "cards.npz", work / "cards.npz")
 	check_nets(work / "net")
+	if (source / SIDE_PLANS).exists():
+		deck = source / "deck.ydk"
+		check_side_plans(source, deck if deck.exists() else HERE / "decks" / f"{bot}.ydk")
 	shutil.rmtree(version / "net", ignore_errors=True)
 	(work / "net").rename(version / "net")
 	(work / "cards.npz").replace(version / "cards.npz")
@@ -143,12 +190,13 @@ def install(models, bot, source):
 	target = folder / version
 	(target / "source").mkdir(parents=True, exist_ok=True)
 	for name in files:
+		(target / "source" / name).parent.mkdir(exist_ok=True)
 		shutil.copyfile(source / name, target / "source" / name)
 	# A new model of an installed bot keeps its deck unless it brings another one.
 	if old and old != version and "deck.ydk" not in files and (folder / old / "source/deck.ydk").exists():
 		shutil.copyfile(folder / old / "source/deck.ydk", target / "source/deck.ydk")
 	try:
-		build(target, base_stamp())
+		build(target, base_stamp(), bot)
 	except BaseException:
 		if version not in (old, linked(folder, "previous")):
 			shutil.rmtree(target)
@@ -202,7 +250,7 @@ def refresh(models):
 			try:
 				if json.loads((version / "stamp.json").read_text())["base"] != stamp:
 					print(f"Building {folder.name} {name} again for this image.", flush=True)
-					build(version, stamp)
+					build(version, stamp, folder.name)
 			except (Exception, SystemExit) as e:
 				print(f"{folder.name} {name}: {e}", file=sys.stderr)
 				failed = True
