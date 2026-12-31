@@ -20,7 +20,7 @@ RUN git fetch -q origin "$REFILLS" && \
 	cargo build --release --locked -p decklight-tools --features dyn-rust-core --bin product_join
 # The second engine, in which the search repeats the duel, because the patch changes it too. 7 minutes with 4 processors and 16 GB.
 # Its scripts are in Rust: those of our custom cards are translations. play.py leaves out the cards that changed since.
-ARG CUSTOM_CARDS=03bc6d8c59105e6704704bc20fbc12926c35b5e0
+ARG CUSTOM_CARDS=a49d925893844108d8d50dea3ca2afef7316bdb2
 RUN git init -q /custom && git -C /custom fetch -q --depth 1 https://github.com/zedja123/ZedjaCustomCards "$CUSTOM_CARDS" && \
 	git -C /custom checkout -q FETCH_HEAD && cp /custom/rust/c*.rs third_party/ygopro-core-rust/ygo-cards/src/cards/
 RUN bash scripts/dev/fetch_highs.sh && \
