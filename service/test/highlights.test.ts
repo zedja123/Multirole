@@ -80,6 +80,15 @@ test("the other replays of the last day, once, without those of ranked matches",
   assert.deepEqual(highlights.casual(), []);
 });
 
+test("a casual duel is made into a video, the newest first, once", () => {
+  const { highlights, match } = setup();
+  match("m", 1, 1500);
+  utimesSync(join(folder, "2.yrpX"), 99 * 3600, 99 * 3600);
+  assert.equal(highlights.casualVideo()?.number, 2);
+  highlights.takeCasual(2);
+  assert.equal(highlights.casualVideo(), null);
+});
+
 test("nothing while people play", () => {
   const { highlights, match, busy } = setup();
   match("m", 1, 1500);

@@ -1,6 +1,6 @@
 import { Routes, escapeMarkdown, type Client } from "discord.js";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Highlights } from "../highlights.ts";
+import type { Highlight, Highlights } from "../highlights.ts";
 import type { Videos } from "../videos.ts";
 
 /** What Discord takes from a bot in a server without boosts. */
@@ -36,28 +36,35 @@ export async function postReplays(client: Client, { source, channel }: Highlight
 	}
 }
 
-/** Posts the video of one ranked duel, if it is time for one. */
+/** Posts the video of one ranked duel, or of a casual one when no ranked duel is due, if it is time for one. */
 export async function postHighlight(client: Client, videos: Videos, { source, channel }: HighlightsConfig, pollMs = 10_000): Promise<void> {
-	const next = source.next();
-	if (!next) return;
-	const id = await videos.add(next.replay, MAX_VIDEO);
+	const ranked = source.next();
+	const casual = ranked ? null : source.casualVideo();
+	const shown = ranked ?? casual;
+	if (!shown) return;
+	const id = await videos.add(shown.replay, MAX_VIDEO);
 	// Too many replays wait: players go first, and it is asked for again later.
 	if (!id) return;
-	source.take(next.match);
+	if (ranked) source.take(ranked.match);
+	else source.takeCasual(casual!.number);
 	const end = Date.now() + GIVE_UP_MS;
 	let video = await videos.state(id);
 	while (video.state !== "ready") {
-		if (video.state === "failed" || Date.now() > end) throw new Error(`The video of the ranked match ${next.match} failed`);
+		if (video.state === "failed" || Date.now() > end) throw new Error(`The video of the replay ${ranked?.match ?? casual!.number} failed`);
 		await sleep(pollMs, undefined, { ref: false });
 		video = await videos.state(id);
 	}
-	const [winner, loser] = next.players.map((name) => escapeMarkdown(name));
-	const content =
-		`**${winner}** vs **${loser}**, ${next.ranking} ranked. ${winner} won the match ${next.score[0]}-${next.score[1]}.` +
-		(next.score[0] + next.score[1] > 1 ? " This is its last duel." : "") +
-		(video.cut ? " Only the first 20 minutes." : "");
+	const text = ranked ? rankedText(ranked) : `${casual!.bot ? "Duel against a bot" : "Casual duel"}, replay ${casual!.number}.`;
 	await client.rest.post(Routes.channelMessages(channel), {
-		body: { content, allowed_mentions: { parse: [] } },
+		body: { content: text + (video.cut ? " Only the first 20 minutes." : ""), allowed_mentions: { parse: [] } },
 		files: [{ name: "duel.mp4", data: await videos.file(id) }],
 	});
+}
+
+function rankedText(r: Highlight): string {
+	const [winner, loser] = r.players.map((name) => escapeMarkdown(name));
+	return (
+		`**${winner}** vs **${loser}**, ${r.ranking} ranked. ${winner} won the match ${r.score[0]}-${r.score[1]}.` +
+		(r.score[0] + r.score[1] > 1 ? " This is its last duel." : "")
+	);
 }

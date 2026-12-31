@@ -103,6 +103,10 @@ export const migrations = [
   `
   create table posted_casual (number integer primary key) strict;
   `,
+  // The casual duels that were made into a video.
+  `
+  create table casual_videos (number integer primary key, time integer not null) strict;
+  `,
 ];
 
 export function openDb(path: string): Db {

@@ -22,7 +22,7 @@
 #   masqpro model <server> auto on    Does "sync" every 5 minutes. "off" ends it
 #   masqpro model key                 Shows the key with which this VPS reads that repository
 #   masqpro videos <server> on        Lets the Discord bot make videos of replays (/replay). "off" ends it
-#   masqpro highlights <server> <id>  Posts all replays, and up to 3 videos of ranked duels a day, in the Discord channel with this id. "off" ends it
+#   masqpro highlights <server> <id>  Posts all replays, and up to 3 videos a day, ranked duels first, in the Discord channel with this id. "off" ends it
 #   masqpro logs <server> videos [lines]
 #   masqpro secrets <server>          Asks for the Discord bot token and client secret and saves them
 #   masqpro web <server> <domain>     Puts the accounts service of that server on https://<domain>
