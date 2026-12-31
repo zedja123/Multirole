@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -68,6 +68,16 @@ test("the file of every ranked duel, once", () => {
   assert.deepEqual([file!.match, file!.duel, file!.number, file!.winner], ["m", 1, 1, "Bruno"]);
   highlights.posted("m", 1);
   assert.deepEqual(highlights.replays(), []);
+});
+
+test("the other replays of the last day, once, without those of ranked matches", () => {
+  const { highlights, match } = setup();
+  // Replay 1 is of the ranked match, 2 of no match.
+  match("m", 1, 1500);
+  for (const n of [1, 2]) utimesSync(join(folder, `${n}.yrpX`), 99 * 3600, 99 * 3600);
+  assert.deepEqual(highlights.casual().map((r) => [r.number, r.bot]), [[2, false]]);
+  highlights.postedCasual(2);
+  assert.deepEqual(highlights.casual(), []);
 });
 
 test("nothing while people play", () => {

@@ -27,6 +27,13 @@ export async function postReplays(client: Client, { source, channel }: Highlight
 		});
 		source.posted(r.match, r.duel);
 	}
+	for (const r of source.casual()) {
+		await client.rest.post(Routes.channelMessages(channel), {
+			body: { content: `${r.bot ? "Duel against a bot" : "Casual duel"}, replay ${r.number}.` },
+			files: [{ name: `duel-${r.number}.yrpX`, data: Buffer.from(r.replay) }],
+		});
+		source.postedCasual(r.number);
+	}
 }
 
 /** Posts the video of one ranked duel, if it is time for one. */

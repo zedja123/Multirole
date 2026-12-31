@@ -56,7 +56,7 @@ sudo -iu masqpro server/masqpro status
 | `masqpro model test install <folder> wiccanthrope` | Gives a bot the model in that folder. See [Models](../../bots/README.md#models-beside-the-image) |
 | `masqpro model test auto on` | Installs the approved models by itself, every 5 minutes. `sync` does it once, `off` ends it |
 | `masqpro videos live on` | Lets the Discord bot make videos of replays (`/replay`). `off` ends it |
-| `masqpro highlights live <channel id>` | Posts ranked replays, and some as videos, in that Discord channel. `off` ends it |
+| `masqpro highlights live <channel id>` | Posts the replays of online duels, and some ranked ones as videos, in that Discord channel. `off` ends it |
 | `masqpro backup` | Copies settings, replays and accounts to `backups`, and keeps the last 14 copies and one of each of the last 14 days. First, [`masqpro-names`](masqpro-names) (copy it beside `masqpro`) puts `Player 1` and so on in place of the names in replays older than 90 days. Last, [`masqpro-hd`](masqpro-hd) (copy it beside `masqpro`) gets the HD images of new cards |
 | `masqpro offsite <repository>` | Sends the last copy of each day to a private Git repository. Without a name: to the same one again |
 
@@ -135,7 +135,7 @@ MASQPro, and names it `master-<Multirole>-<MASQPro>` or `test-<Multirole>-<MASQP
 
 ## Ranked duels in a Discord channel
 
-`masqpro highlights <server> <channel id>` posts the replay file of every ranked duel in that channel, and up to 3 duels a day, one
+`masqpro highlights <server> <channel id>` posts the replay file of every online duel (ranked, casual and against bots) in that channel, and up to 3 duels a day, one
 in 8 hours, as videos. It needs
 `masqpro videos <server> on`, and the bot needs View Channel, Send Messages and Attach Files there. It takes the duel of the
 players with the most rating of the last day for a video, only while nobody waits for or plays a ranked match or a challenge. For a match
